@@ -45,6 +45,9 @@ header{position:absolute;top:max(26px,env(safe-area-inset-top));left:3.6%;right:
 #reset svg{width:21px;height:21px}
 .progress{gap:12px;flex:1}
 .time{color:#bdbccf;white-space:nowrap}
+#meta{display:block;height:auto;max-width:100%;padding:0;border-radius:4px;overflow:hidden;text-overflow:ellipsis;line-height:1.55;text-align:left}
+#meta::after{content:" ⌄"}
+#meta:hover{color:var(--accent)}
 #now{color:#f9f8ff}
 .wave{position:relative;flex:1;height:46px}
 #wave,#seek{position:absolute;width:100%;height:100%;inset:0;margin:0}
@@ -71,6 +74,9 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}
 input[type=color]::-webkit-color-swatch{border:none;border-radius:50%}
 #settings button{width:auto;height:32px;background:#ffffff0d;font-size:13px}
 #settings h2{margin:0;font-size:17px;letter-spacing:-.25px}
+#follow{font:inherit;background:#262639;color:inherit;width:100%;padding:9px;border-radius:10px;border:1px solid var(--edge)}
+#settings #guideBtn{margin-top:10px;width:100%;justify-content:center}
+#guideName{overflow-wrap:anywhere}
 #settings label{display:block;margin:20px 0 9px;font-size:14px}
 output{float:right;color:var(--accent);font-variant-numeric:tabular-nums}
 #settings input{width:100%}
@@ -142,8 +148,23 @@ header,.player{transition:opacity .32s}
  <div class="menu" id="themes" hidden><div id="presets"></div><div id="custom"><button id="customBtn">Egna färger</button><div id="colors"></div></div></div>
  <div class="menu" id="settings" hidden>
   <div class="row"><h2>Inställningar</h2><button id="defaults">Återställ</button></div>
+  <label for="follow">Kulan följer</label>
+  <select id="follow">
+   <option value="rhythm">Rytm · hela låten</option>
+   <option value="bass">Bas · låga toner</option>
+   <option value="drums">Trummor · ljusa slag</option>
+   <option value="melody">Melodi · tonanslag</option>
+   <option value="pulse">Grundpuls · BPM</option>
+   <option value="guide" id="guideOption" disabled>Separat ljudspår</option>
+  </select>
+  <small id="description"></small>
+  <input id="guide" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" hidden>
+  <button id="guideBtn">Välj separat ljudspår</button>
+  <small id="guideName">Använd till exempel ett trumspår med samma starttid som låten. Bara huvudlåten hörs.</small>
+  <div id="tempoBox" hidden>
   <label for="tempo">Tempo <output id="bpm"></output></label>
   <input type="range" id="tempo" min="40" max="240" step=".1">
+  </div>
   <label for="delay">Förskjut träffarna <output id="offset"></output></label>
   <input type="range" id="delay" min="-750" max="750" step="5" value="0">
   <small>Flytta åt vänster om kulan landar för sent.</small>
@@ -157,7 +178,7 @@ header,.player{transition:opacity .32s}
   <button id="reset" class="icon" aria-label="Börja om" title="Börja om"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2.8 7"/></svg></button>
   <button id="play" class="icon" aria-label="Spela" title="Spela (mellanslag)"><svg><use href="#start"/></svg></button>
  </div>
- <div class="track"><div id="title">Stjärnfall</div><div id="meta"></div></div>
+ <div class="track"><div id="title">Stjärnfall</div><button id="meta" aria-controls="settings" aria-expanded="false" title="Välj vad kulan följer"></button></div>
  <div class="progress"><span class="time" id="now">0:00</span><div class="wave"><canvas id="wave"></canvas><input id="seek" aria-label="Spola i låten" type="range" min="0" value="0" step=".01"></div><span class="time" id="end"></span></div>
  <div class="sound flex">
   <button class="icon" id="mute" aria-label="Stäng av ljudet" title="Stäng av ljudet"><svg><use href="#loud"/></svg></button>
@@ -167,11 +188,233 @@ header,.player{transition:opacity .32s}
 </section>
 <div id="message" role="status" hidden></div><div id="drop" hidden>Släpp din låt här</div>
 </main>
+<script id="analysis">
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(x,b));
+const tau=2*Math.PI;
+// Extract three onset bands in 5 ms frames. Normalize locally so quiet verses count too.
+function analyze(samples,rate){
+ const fps=200,count=Math.ceil(samples.length/rate*fps),flux=new Float32Array(count);
+ let bass=0,mid=0,old=[0,0,0],level=.002;
+ const low=1-Math.exp(-tau*155/rate),high=1-Math.exp(-tau*2400/rate);
+ for(let i=0;i<count;i++){
+   let l=0,m=0,h=0;
+   const until=Math.min(samples.length,Math.floor((i+1)*rate/fps));
+   for(let j=Math.floor(i*rate/fps);j<until;j++){
+     const s=samples[j];bass+=low*(s-bass);mid+=high*(s-mid);
+     l+=bass*bass;m+=(mid-bass)**2;h+=(s-mid)**2;
+   }
+   const bands=[Math.sqrt(l),Math.sqrt(m),Math.sqrt(h)];
+   let v=0;
+   for(let b=0;b<3;b++){
+     v+=Math.max(0,bands[b]-old[b])*(b===0?1.8:1);
+     old[b]=old[b]*.6+bands[b]*.4;
+   }
+   level=.989*level+.011*v;flux[i]=clamp(v/(level+.003)-1.12,0,9);
+ }
+ const smooth=flux.map((v,i)=>v+.72*((flux[i-1]||0)+(flux[i+1]||0))+.35*((flux[i-2]||0)+(flux[i+2]||0)));
+ const ac=new Float64Array(575);
+ for(let lag=63;lag<Math.min(count,ac.length);lag++){
+   for(let j=lag;j<count;j++)ac[lag]+=flux[j]*smooth[j-lag];
+   ac[lag]/=Math.max(count*.5,count-lag);
+ }
+ let period=100,best=0;
+ for(let j=65;j<=184;j++){
+   const score=(ac[j]+.49*ac[j*2]+.3*ac[j*3])*(1-.18*Math.abs(Math.log(j/105)));
+   if(score>best){best=score;period=j}
+ }
+ // Refine the period over several beats, then track the local phase near the predicted grid.
+ let precise=0,total=0;
+ for(let q=1;q<=Math.min(6,Math.floor(560/period));q++){
+   let center=period*q;
+   for(let j=center-q;j<=center+q;j++){
+     const weight=ac[j]**3*q;
+     precise+=j/q*weight;total+=weight;
+   }
+ }
+ if(total>0)period=precise/total;
+ const bpm=12000/period;
+ let phase=0,score=-1;
+ for(let p=0;p<period;p++){
+   let v=0;
+   for(let j=p;j<Math.min(count,fps*24);j+=period)v+=smooth[Math.round(j)]||0;
+   if(v>score){phase=p;score=v}
+ }
+ const beats=[],heights=[];
+ for(let pos=phase;pos<count;){
+   let peak=Math.round(pos),smax=0;
+   const range=Math.round(period*.17);
+   for(let j=Math.max(0,Math.round(pos)-range);j<=Math.min(count-1,Math.round(pos)+range);j++){
+     const s=smooth[j]*Math.exp(-((j-pos)**2)/(range*range*.72));
+     if(s>smax){smax=s;peak=j}
+   }
+   const shift=smax>2?peak-pos:0;
+   beats.push(Math.max(0,(pos+shift-.8)/fps));heights.push(.15+.85*clamp(smax/20));
+   pos+=period+.55*shift;
+ }
+ if(!beats.length){beats.push(0);heights.push(.5)}
+ return {bpm,beats,heights};
+}
+// Hann-fönster och radix-2-FFT. Återanvänd samma buffertar för hela låten.
+function spectrum(size){
+ const re=new Float32Array(size),im=new Float32Array(size);
+ const window=new Float32Array(size),cos=new Float32Array(size),sin=new Float32Array(size);
+ const order=new Uint16Array(size),amp=new Float32Array(size/2);
+ for(let i=0;i<size;i++){
+   const angle=2*Math.PI*i/size;
+   cos[i]=Math.cos(angle);sin[i]=-Math.sin(angle);window[i]=.5-.5*cos[i];
+   order[i]=(order[i>>1]>>1)|((i&1)*size/2);
+ }
+ return (data,center)=>{
+   for(let i=0;i<size;i++)re[order[i]]=(data[center+i-size/2]||0)*window[i];
+   im.fill(0);
+   for(let half=1;half<size;half*=2){
+     const stride=size/(2*half);
+     for(let base=0;base<size;base+=2*half){
+       for(let j=0;j<half;j++){
+         const a=base+j,b=a+half,c=cos[j*stride],s=sin[j*stride];
+         const x=c*re[b]-s*im[b],y=s*re[b]+c*im[b];
+         re[b]=re[a]-x;im[b]=im[a]-y;re[a]+=x;im[a]+=y;
+       }
+     }
+   }
+   for(let i=0;i<amp.length;i++)amp[i]=Math.sqrt(re[i]**2+im[i]**2)*4/size;
+   return amp;
+ };
+}
+
+// Välj lokala toppar. Täta anslag konkurrerar om samma studs.
+function onsets(values,pitches,duration,minGap=.135){
+ const beats=[],heights=[],strengths=[];
+ let max=0;
+ for(const v of values)max=Math.max(max,v);
+ const floor=Math.max(.0005,max*.045);
+ for(let i=0;i<values.length;i++){
+   const v=values[i];
+   if(v<floor||v<=(values[i-1]||0)||v<(values[i+1]||0))continue;
+   let sum=0,local=0;
+   const start=Math.max(0,i-65),end=Math.min(values.length,i+66);
+   for(let j=start;j<end;j++){
+     sum+=values[j];local=Math.max(local,values[j]);
+   }
+   if(v<Math.max(local*.18,2.1*sum/(end-start)))continue;
+   const t=Math.min(duration,i/100);
+   const strength=Math.sqrt(v/Math.max(local*.6,max*.4,v));
+   if(beats.length && t-beats.at(-1)<minGap){
+     if(v<=strengths.at(-1))continue;
+     beats.pop();heights.pop();strengths.pop();
+   }
+   beats.push(t);strengths.push(v);
+   heights.push(pitches ? clamp(Math.log2(pitches[i]/180)/3.4) : strength);
+ }
+ return {beats,heights};
+}
+
+function rhythm(samples,rate){
+ // Begränsa mängden arbete för högupplösta filer.
+ const stride=Math.max(1,Math.round(rate/24000)),hz=rate/stride;
+ const data=stride===1?samples:new Float32Array(Math.ceil(samples.length/stride));
+ if(stride>1){
+   for(let i=0;i<samples.length;i++)data[Math.floor(i/stride)]+=samples[i]/stride;
+ }
+ const duration=samples.length/rate,count=Math.ceil(duration*100);
+ const size=hz<16000?512:1024,fft=spectrum(size),bin=hz/size;
+ const frames=()=>new Float32Array(count);
+ const bass=frames(),drums=frames(),melody=frames(),pitch=frames(),mix=frames();
+ const prev=[new Float32Array(size/2),new Float32Array(size/2)];
+ for(let i=0;i<count;i++){
+   const a=fft(data,Math.round(i*hz/100)),old=prev[i%2];
+   let low=0,high=0,peak=0,attack=0,body=0,brightest=0;
+   for(let b=1;b<a.length-2;b++){
+     const freq=b*bin;
+     // Spektral förändring mot föregående 20 ms, med tolerans för vibrato.
+     const rise=Math.max(0,a[b]-Math.max(old[b],old[b-1]*.8,old[b+1]*.8));
+     if(freq<185)low+=rise*rise;
+     if(freq>=185 && freq<2400)body+=rise*rise;
+     if(freq>=185 && freq<1900 && a[b]>=a[b-1] && a[b]>a[b+1]){
+       const tone=rise*Math.max(0,1-(a[b-2]+a[b+2])/(a[b]+1e-8));
+       if(tone>peak){peak=tone;pitch[i]=freq}
+     }
+     if(freq>=2400){
+       high+=rise;brightest=Math.max(brightest,rise);
+     }
+     attack+=rise*rise;
+   }
+   old.set(a);
+   // Breda, snabba anslag väger tyngre än enstaka övertoner i diskanten.
+   const noise=Math.max(0,high-3*brightest)/Math.sqrt(a.length);
+   bass[i]=Math.sqrt(low);
+   melody[i]=Math.max(0,peak-.55*noise);
+   drums[i]=noise;
+   mix[i]=Math.sqrt(attack)+noise+.35*Math.sqrt(body);
+ }
+ return {
+   rhythm:onsets(mix,null,duration),
+   bass:onsets(bass,null,duration),
+   drums:onsets(drums,null,duration),
+   melody:onsets(melody,pitch,duration)
+ };
+}
+
+// Banans enheter mäts i samma skala som tangenterna. Y ökar nedåt.
+const speed=2.05,descent=.38,gravity=17.6,maxLift=.83;
+function buildCourse(beats,heights,mode,intro=false){
+ const first=beats[0];
+ const times=intro?[first-1.5,first-1,first-.5,...beats]:beats;
+ const course=[];
+ for(let i=0;i<times.length;i++){
+   const time=times[i],index=i-(intro?3:0);
+   const accent=heights[(index%heights.length+heights.length)%heights.length];
+   const before=i?time-times[i-1]:Infinity;
+   const after=i+1<times.length?times[i+1]-time:Infinity;
+   const width=Math.min(1,Math.min(before,after)*speed/.82);
+   const offset=mode==='melody' ? .54*(.5-accent)
+     : .16*Math.sin(time*2.7)+.09*Math.sin(time*5.1)+.19*(.5-accent);
+   let y=descent*time+offset;
+   if(i){
+     // Begränsa nivåskillnaden så att även korta hopp hinner vända.
+     const prev=course[i-1];
+     const limit=Math.min(1.25*before,prev.lift*2.4);
+     y=prev.y+clamp(y-prev.y,-limit,limit);
+   }
+   // Långa hopp får lägre acceleration så att hela bågen ryms i bild.
+   const lift=Number.isFinite(after)?Math.min(maxLift,gravity*after*after/8):0;
+   course.push({index,time,x:time*speed,y,width,accent,lift});
+ }
+ return course;
+}
+
+function lastKey(course,time){
+ let lo=0,hi=course.length;
+ while(lo<hi){
+   const mid=(lo+hi)>>1;
+   if(course[mid].time<=time)lo=mid+1;else hi=mid;
+ }
+ return lo-1;
+}
+
+function pathPosition(course,time){
+ const i=lastKey(course,time),start=course[i],end=course[i+1];
+ const x=time*speed;
+ if(!start||!end){
+   // In- och utflygning utan extra träffar utanför ljudspåret.
+   const edge=start||end,dt=time-edge.time;
+   const near=clamp(1-Math.abs(dt)/.32);
+   return {x,y:edge.y+descent*dt-.64*(1-near*near),near,index:start?edge.index:-1};
+ }
+ const u=(time-start.time)/(end.time-start.time);
+ // Samma som y0 + vy*t + g*t²/2, med vy löst för målpunkten.
+ const y=start.y+(end.y-start.y)*u-4*start.lift*u*(1-u);
+ return {x,y,near:Math.abs(2*u-1),index:start.index};
+}
+
+function analyzeTrack({samples,rate,guide}){
+ const parts=rhythm(samples,rate);
+ return guide?parts.rhythm:{...analyze(samples,rate),parts};
+}
+</script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(x,b));
-const tau=2*Math.PI;
 function rand(i){const r=Math.sin(i*134.64+4.4)*43758.5453;return r-Math.floor(r)}
 const palettes={
  Neon:['#26eaff','#9560ff','#ff3cb1','#ff9953','#ffdb5b','#30ffb9'],
@@ -203,7 +446,6 @@ function size(){
 // The camera follows the path, independently of the vertical bounce.
 const R=.157;
 function rgba(hex,a){const v=parseInt(hex.slice(1),16);return 'rgba('+(v>>16)+','+((v>>8)&255)+','+(v&255)+','+clamp(a)+')'}
-function mix(a,b,x){return a+(b-a)*x}
 function gradient(g,stops){for(let i=0;i<stops.length;i++)g.addColorStop(i/(stops.length-1),stops[i]);return g}
 function linear(x,y,u,v,...stops){return gradient(ctx.createLinearGradient(x,y,u,v),stops)}
 function oval(x,y,w,h,fill,edge,width=.004){
@@ -305,9 +547,9 @@ function sparks(c,age,index){
  }
  ctx.restore();
 }
-function platform(index,x,y,age,c,tilt){
- let p=age<0?0:Math.exp(-age*2.35);
- ctx.save();ctx.translate(x,y);ctx.rotate(tilt);
+function platform(index,x,y,age,c,tilt,accent,width){
+ let p=age<0?0:Math.exp(-age*2.35)*(.55+.55*accent);
+ ctx.save();ctx.translate(x,y);ctx.scale(width,.64+.36*width);ctx.rotate(tilt);
  ctx.globalAlpha=clamp(1-Math.max(0,Math.abs(x)-1.4)*.36,.18,1);
  const brightness=power*(.23+p*.89);
  ctx.globalCompositeOperation='lighter';
@@ -358,18 +600,18 @@ function marble(x,y,c,next,near){
  haze(0,.88,.53,.105,'#ffffff',.88);
  ctx.restore();
 }
-function ribbon(path,origin,color){
+function ribbon(path,color){
  ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
  for(let i=1;i<path.length;i++){
    const a=path[i-1],b=path[i],v=i/path.length;
-   const tint=color(Math.floor(origin-(path.length-1-i)*1.53/(path.length-1)));
+   const tint=color(b.index);
    const r=(.015+.125*v);
-   if(i%2===0)haze(...b,r*1.65,r*1.65,tint,.16*v*power);
+   if(i%2===0)haze(b.x,b.y,r*1.65,r*1.65,tint,.16*v*power);
    for(const [shift,width,alpha,col] of [[0,1.12,.1,tint],[-.38,.075,.6,tint],[.32,.1,.65,tint],[0,.31,.46,tint],[0,.065,.69,'#fff3ff']]){
-     ctx.beginPath();ctx.moveTo(a[0],a[1]+shift*r);ctx.lineTo(b[0],b[1]+shift*r);ctx.strokeStyle=rgba(col,alpha*v*power);ctx.lineWidth=r*width;ctx.stroke();
+     ctx.beginPath();ctx.moveTo(a.x,a.y+shift*r);ctx.lineTo(b.x,b.y+shift*r);ctx.strokeStyle=rgba(col,alpha*v*power);ctx.lineWidth=r*width;ctx.stroke();
    }
    if(i%3===0){
-     const x=b[0]+(rand(i+82)-.5)*.11,y=b[1]+(rand(i)-.5)*.24;
+     const x=b.x+(rand(i+82)-.5)*.11,y=b.y+(rand(i)-.5)*.24;
      if(i%21===0)star(x,y,.026,'#fffaff',v);
      else oval(x,y,.005,.005,rgba(tint,v));
    }
@@ -377,46 +619,30 @@ function ribbon(path,origin,color){
  ctx.restore();
 }
 function render(t){
- const beats=track.beats;
  const time=t-(+$('delay').value/1000);
- // Binary search keeps scrubbing deterministic, even on long tracks.
- let lo=0,hi=beats.length;
- while(lo<hi){const m=(lo+hi)>>1;if(beats[m]<=time)lo=m+1;else hi=m}
- const n=lo-1,period=60/track.bpm;
- const when=i=>i<0?beats[0]+i*period:i>=beats.length?beats.at(-1)+(i-beats.length+1)*period:beats[i];
- const f=clamp((time-when(n))/(when(n+1)-when(n)));
- let k=n+f;
- if(n<0)k=(time-beats[0])/period;
- if(n===beats.length-1)k=n+Math.max(0,(time-when(n))/period);
- const tone=i=>track.heights[(i%track.heights.length+track.heights.length)%track.heights.length];
- const slope=W<640?.34:.24;
- const height=i=>i*slope+.105*Math.sin(i*1.6+1)+.09*(tone(i)-.5);
- const camera=k*slope+.05*Math.sin(k*1.6+1);
+ const course=track.course,ball=pathPosition(course,time);
+ const cameraY=descent*time;
  const colors=palettes[theme],color=i=>colors[((i+3)%colors.length+colors.length)%colors.length];
- const point=q=>{
-    const i=Math.floor(q),u=q-i;
-    const jump=clamp((when(i+1)-when(i))/.55,.68,1.27)*(.56+.20*tone(i));
-    return [q-k,mix(height(i),height(i+1),u)-camera-R-jump*4*u*(1-u)];
- };
- backdrop(t,k);
- ctx.save();ctx.translate(W*.48,H*(W<640?.56:.576));ctx.scale(U,U);
- for(let i=Math.floor(k)-4;i<=Math.floor(k)+5;i++){
-   const x=i-k,y=height(i)-camera;
-   if(Math.abs(x)>W/U*.6+1)continue;
-   const age=time-when(i);
-   platform(i,x,y,age,color(i),.105*Math.sin(i*2.32+.8));
+ backdrop(t,ball.x);
+ ctx.save();ctx.translate(W*.48,H*.576);ctx.scale(U,U);
+ // Ett tidsfönster täcker samma del av skärmen även när rytmen växlar.
+ const windowSeconds=(W/U*.52+1)/speed;
+ const first=Math.max(0,lastKey(course,time-windowSeconds));
+ for(let i=first;i<course.length;i++){
+   const key=course[i];
+   if(key.time>time+windowSeconds)break;
+   platform(key.index,key.x-ball.x,key.y-cameraY,time-key.time,color(key.index),
+     .105*Math.sin(key.index*2.32+.8),key.accent,key.width);
  }
- // The trail sweeps down to the contact patch once the ball moves away.
+ // Sampla historiken i sekunder så att spåret behåller sin längd vid synkoper.
  const path=Array.from({length:105},(_,i)=>{
-   const q=k-(104-i)*1.53/104, pos=point(q);
-   const proximity=1-Math.abs(q-Math.round(q))*2;
-   pos[1]+=R*proximity**5*clamp((k-q)*7);
-   return pos;
+   const age=(104-i)*.007;
+   const p=pathPosition(course,time-age);
+   const contact=R*p.near**5*clamp(age/.075);
+   return {x:p.x-ball.x,y:p.y-cameraY-R+contact,index:p.index};
  });
- const from=Math.floor(k),frac=k-from;
- ribbon(path,k,color);
- const [x,y]=point(k);
- marble(x,y,color(from),color(from+1),Math.abs(frac-.5)*2);
+ ribbon(path,color);
+ marble(0,ball.y-cameraY-R,color(ball.index),color(ball.index+1),ball.near);
  ctx.restore();
 }
 // An original bell melody, bass and percussion. The first note catches the falling ball.
@@ -434,12 +660,26 @@ function demoSong(){
      samples[start+j]+=gain*env*(Math.sin(p)+.21*Math.sin(p*2.002)+.085*Math.sin(p*(bass?3:4.01)));
    }
  }
+ const parts={};
+ for(const name of ['rhythm','bass','drums','melody'])parts[name]={beats:[],heights:[]};
+ function hit(name,t,h){parts[name].beats.push(t);parts[name].heights.push(h)}
  const heights=beats.map((t,i)=>{
    const bar=Math.floor(i/8)%4,root=[40,36,43,38][bar];
    const lead=lines[bar][i%8]+(i>=32&&i<64?12:0);
    note(t,lead,1.55,.235);note(t+step*.75,lead,1,.051);
-   if(i%2===0)note(t,root,1.46,.24,true);
-   if(i>=16&&i<88&&i%4===2)note(t+step*.5,lead-5,.85,.115);
+   hit('rhythm',t,i%2?.68:1);hit('melody',t,(lead-60)/40);
+   if(i%2===0){note(t,root,1.46,.24,true);hit('bass',t,.9)}
+   if(i%2)hit('drums',t,.95);
+   if(i%4===2){
+     const off=t+step*.5;
+     note(off,lead-5,.85,.155);hit('melody',off,(lead-65)/40);hit('rhythm',off,.62);
+   }
+   if(i%4===0||i%4===3){
+     const off=t+step*(i%4===0?.5:.625);
+     hit('drums',off,.5);hit('rhythm',off,.48);
+     const start=Math.round(off*rate);
+     for(let j=0;j<rate*.09;j++)samples[start+j]+=.11*(rand(j)-rand(j+1))*Math.exp(-55*j/rate);
+   }
    const start=Math.round(t*rate);
    for(let j=0;j<rate*.32;j++){
      const x=j/rate;
@@ -448,70 +688,7 @@ function demoSong(){
    }
    return (lead-67)/32;
  });
- return {name:'Stjärnfall',demo:true,duration,beats,bpm,heights,samples,rate};
-}
-// Extract three onset bands in 5 ms frames. Normalize locally so quiet verses count too.
-function analyze(samples,rate){
- const fps=200,count=Math.ceil(samples.length/rate*fps),flux=new Float32Array(count);
- let bass=0,mid=0,old=[0,0,0],level=.002;
- const low=1-Math.exp(-tau*155/rate),high=1-Math.exp(-tau*2400/rate);
- for(let i=0;i<count;i++){
-   let l=0,m=0,h=0;
-   const until=Math.min(samples.length,Math.floor((i+1)*rate/fps));
-   for(let j=Math.floor(i*rate/fps);j<until;j++){
-     const s=samples[j];bass+=low*(s-bass);mid+=high*(s-mid);
-     l+=bass*bass;m+=(mid-bass)**2;h+=(s-mid)**2;
-   }
-   const bands=[Math.sqrt(l),Math.sqrt(m),Math.sqrt(h)];
-   let v=0;
-   for(let b=0;b<3;b++){
-     v+=Math.max(0,bands[b]-old[b])*(b===0?1.8:1);
-     old[b]=old[b]*.6+bands[b]*.4;
-   }
-   level=.989*level+.011*v;flux[i]=clamp(v/(level+.003)-1.12,0,9);
- }
- const smooth=flux.map((v,i)=>v+.72*((flux[i-1]||0)+(flux[i+1]||0))+.35*((flux[i-2]||0)+(flux[i+2]||0)));
- const ac=new Float64Array(575);
- for(let lag=63;lag<Math.min(count,ac.length);lag++){
-   for(let j=lag;j<count;j++)ac[lag]+=flux[j]*smooth[j-lag];
-   ac[lag]/=Math.max(count*.5,count-lag);
- }
- let period=100,best=0;
- for(let j=65;j<=184;j++){
-   const score=(ac[j]+.49*ac[j*2]+.3*ac[j*3])*(1-.18*Math.abs(Math.log(j/105)));
-   if(score>best){best=score;period=j}
- }
- // Refine the period over several beats, then track the local phase near the predicted grid.
- let precise=0,total=0;
- for(let q=1;q<=Math.min(6,Math.floor(560/period));q++){
-   let center=period*q;
-   for(let j=center-q;j<=center+q;j++){
-     const weight=ac[j]**3*q;
-     precise+=j/q*weight;total+=weight;
-   }
- }
- if(total>0)period=precise/total;
- const bpm=12000/period;
- let phase=0,score=-1;
- for(let p=0;p<period;p++){
-   let v=0;
-   for(let j=p;j<Math.min(count,fps*24);j+=period)v+=smooth[Math.round(j)]||0;
-   if(v>score){phase=p;score=v}
- }
- const beats=[],heights=[];
- for(let pos=phase;pos<count;){
-   let peak=Math.round(pos),smax=0;
-   const range=Math.round(period*.17);
-   for(let j=Math.max(0,Math.round(pos)-range);j<=Math.min(count-1,Math.round(pos)+range);j++){
-     const s=smooth[j]*Math.exp(-((j-pos)**2)/(range*range*.72));
-     if(s>smax){smax=s;peak=j}
-   }
-   const shift=smax>2?peak-pos:0;
-   beats.push(Math.max(0,(pos+shift-.8)/fps));heights.push(.15+.85*clamp(smax/20));
-   pos+=period+.55*shift;
- }
- if(!beats.length){beats.push(0);heights.push(.5)}
- return {bpm,beats,heights};
+ return {name:'Stjärnfall',demo:true,duration,beats,bpm,heights,samples,rate,parts};
 }
 function waveform(data){
  const arr=[];
@@ -531,12 +708,13 @@ function setTrack(song){
  stop();paused=0;
  const wave=waveform(song.samples);
  if(song.buffer)delete song.samples;
- track={...song,original:song,wave};
+ track={...song,parts:{...song.parts},original:song,wave};
  $('title').textContent=track.name;$('title').title=track.name;
  $('backDemo').hidden=!!track.demo;
  $('seek').max=track.duration;$('end').textContent=clock(track.duration);
- $('delay').value=0;$('tempo').value=track.bpm;
- updateControls();draw();
+ $('delay').value=0;$('guideOption').disabled=true;
+ $('guideName').textContent='Välj ett spår med samma starttid som låten. Bara huvudlåten hörs.';
+ follow('rhythm');
 }
 function clock(t){return Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0')}
 function position(){
@@ -601,35 +779,103 @@ function notify(s,ms=3600){
  clearTimeout(messageTimer);$('message').textContent=s;$('message').hidden=false;
  if(ms)messageTimer=setTimeout(()=>$('message').hidden=true,ms);
 }
-async function load(file){
+let job;
+function cancelJob(){
+ if(!job)return;
+ job.worker.terminate();job.reject(new Error('Avbruten analys'));job=null;
+}
+function analyzeAsync(samples,rate,guide){
+ const data={samples,rate,guide};
+ if(typeof Worker==='undefined')return Promise.resolve(analyzeTrack(data));
+ // En inbäddad worker håller appen körbar även direkt från filsystemet.
+ const code=$('analysis').textContent+'\nonmessage=e=>postMessage(analyzeTrack(e.data));';
+ const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+ let worker;
+ try{worker=new Worker(url)}catch{return Promise.resolve(analyzeTrack(data))}
+ finally{URL.revokeObjectURL(url)}
+ return new Promise((resolve,reject)=>{
+   job={worker,reject};
+   function finish(){
+     worker.terminate();
+     if(job?.worker===worker)job=null;
+   }
+   worker.onmessage=e=>{finish();resolve(e.data)};
+   worker.onerror=()=>{
+     if(job?.worker!==worker)return;
+     finish();
+     try{resolve(analyzeTrack(data))}catch(error){reject(error)}
+   };
+   // Kopiera signalen så att originalets AudioBuffer förblir spelbar.
+   try{worker.postMessage(data)}catch(error){finish();reject(error)}
+ });
+}
+function mono(buffer){
+ const left=buffer.getChannelData(0);
+ if(buffer.numberOfChannels===1)return left;
+ const right=buffer.getChannelData(1);
+ let l=0,r=0,both=0;
+ for(let j=0;j<left.length;j+=47){
+   l+=left[j]**2;r+=right[j]**2;both+=(left[j]+right[j])**2;
+ }
+ return both<(l+r)*.1?(l>r?left:right):left.map((v,i)=>(v+right[i])*.5);
+}
+async function load(file,guide=false){
  if(!file)return;
  const id=++loading;
- stop();wake();closeMenus();notify('Lyssnar efter takten …',0);
+ cancelJob();
+ if(!guide)stop();
+ wake();closeMenus();notify(guide?'Analyserar ljudspåret …':'Lyssnar efter rytmen …',0);
  try{
    initAudio();
    const buffer=await audio.decodeAudioData(await file.arrayBuffer());
    if(id!==loading)return;
    if(buffer.duration<.5)throw Error();
-   await new Promise(resolve=>requestAnimationFrame(resolve));
+   const samples=mono(buffer);
+   const result=await analyzeAsync(samples,buffer.sampleRate,guide);
    if(id!==loading)return;
-   let samples=buffer.getChannelData(0);
-   if(buffer.numberOfChannels>1){
-     const right=buffer.getChannelData(1);
-     let l=0,r=0,both=0;
-     for(let j=0;j<samples.length;j+=47){
-       l+=samples[j]**2;r+=right[j]**2;both+=(samples[j]+right[j])**2;
-     }
-     // Fall back to the stronger channel if a mono mix would cancel the beat.
-     samples=both<(l+r)*.1?(l>r?samples:right):samples.map((v,i)=>(v+right[i])*.5);
+   $('message').hidden=true;
+   if(guide){
+     const count=result.beats.filter(t=>t<track.duration).length;
+     if(!count){notify('Hittade inga anslag i spåret under låten.');return}
+     track.parts.guide={beats:result.beats.slice(0,count),heights:result.heights.slice(0,count)};
+     $('guideOption').disabled=false;
+     $('guideName').textContent=file.name+' · '+count+' träffar';
+     follow('guide');notify('Kulan följer nu '+file.name);
+   }else{
+     if(!result.parts.rhythm.beats.length){notify('Hittade inga tydliga anslag i låten. Prova en annan fil.');return}
+     setTrack({...result,buffer,samples,duration:buffer.duration,name:file.name.replace(/\.[^.]+$/,'')||file.name});
+     start();
    }
-   const result=analyze(samples,buffer.sampleRate);
-   setTrack({...result,buffer,samples,duration:buffer.duration,name:file.name.replace(/\.[^.]+$/,'')||file.name});
-   $('message').hidden=true;start();
- }catch(e){if(id===loading)notify('Kunde inte läsa låten. Prova en MP3- eller WAV-fil.')}
+ }catch(e){if(id===loading)notify('Kunde inte analysera ljudet. Prova en MP3- eller WAV-fil.')}
 }
+const modes={
+ rhythm:['Rytm','Följer tydliga anslag i hela ljudbilden, även mellan taktslagen.'],
+ bass:['Bas','Följer låga toner och bastrumma.'],
+ drums:['Trummor','Följer främst virvel, hi-hat och andra korta, ljusa slag.'],
+ melody:['Melodi','Följer tydliga tonanslag. Högre toner ger högre plattformar.'],
+ pulse:['Grundpuls','Följer takten. Ändra BPM för jämna intervall.'],
+ guide:['Ljudspår','Följer anslagen i det separata spåret. Huvudlåten spelas som vanligt.']
+};
+function follow(mode){
+ let part=mode==='pulse'?track.original:track.parts[mode];
+ if(!part?.beats.length){
+   mode='pulse';part=track.original;
+   notify('Inga tydliga anslag hittades. Kulan följer grundpulsen.');
+ }
+ track.mode=mode;track.bpm=track.original.bpm;
+ track.beats=part.beats;track.heights=part.heights;
+ track.course=buildCourse(track.beats,track.heights,mode,track.demo&&mode==='rhythm');
+ $('follow').value=mode;$('tempoBox').hidden=mode!=='pulse';
+ $('tempo').value=track.bpm;
+ updateControls();draw();
+}
+$('follow').onchange=e=>follow(e.target.value);
+$('guideBtn').onclick=()=>{$('guide').value='';$('guide').click()};
+$('guide').onchange=e=>load(e.target.files[0],true);
 function updateControls(){
  const bpm=(Math.round(track.bpm*10)/10).toLocaleString('sv-SE');
- $('meta').textContent=(track.demo?'Demolåt · ':'')+bpm+' BPM';
+ $('description').textContent=modes[track.mode][1]+' '+track.beats.length+' träffar.';
+ $('meta').textContent=modes[track.mode][0]+' · '+bpm+' BPM';
  $('bpm').textContent=bpm+' BPM';$('light').textContent=$('glow').value+' %';
  $('offset').textContent=(+$('delay').value>0?'+':'')+$('delay').value+' ms';
 }
@@ -637,6 +883,7 @@ function tempo(){
  track.bpm=+$('tempo').value;
  const first=track.original.beats[0],step=60/track.bpm;
  track.beats=Array.from({length:Math.max(1,Math.ceil((track.duration-first)/step))},(_,i)=>first+i*step);
+ track.course=buildCourse(track.beats,track.heights,track.mode);
  updateControls();draw();
 }
 $('tempo').oninput=tempo;
@@ -644,8 +891,7 @@ $('delay').oninput=()=>{updateControls();draw()};
 $('glow').oninput=()=>{power=+$('glow').value/100;updateControls();draw()};
 $('defaults').onclick=()=>{
  $('glow').value=100;power=1;$('delay').value=0;
- track.bpm=track.original.bpm;track.beats=track.original.beats;
- $('tempo').value=track.bpm;updateControls();draw();
+ follow(track.mode);
 };
 $('play').onclick=toggle;
 $('reset').onclick=()=>seek(0);
@@ -668,7 +914,7 @@ $('mute').onclick=()=>{$('volume').value=+$('volume').value?0:savedVol;volume()}
 $('volume').oninput=volume;
 $('choose').onclick=()=>{$('file').value='';$('file').click()};
 $('file').onchange=e=>load(e.target.files[0]);
-$('demo').onclick=()=>{loading++;$('message').hidden=true;closeMenus();setTrack(demo);start()};
+$('demo').onclick=()=>{loading++;cancelJob();$('message').hidden=true;closeMenus();setTrack(demo);start()};
 window.ondragover=e=>{e.preventDefault();$('drop').hidden=false};
 window.ondragleave=e=>{if(!e.relatedTarget)$('drop').hidden=true};
 window.ondrop=e=>{e.preventDefault();$('drop').hidden=true;load(e.dataTransfer.files[0])};
@@ -678,7 +924,9 @@ function closeMenus(){
 }
 for(const btn of toggles)btn.onclick=()=>{
  const panel=$(btn.getAttribute('aria-controls')),show=panel.hidden;
- closeMenus();panel.hidden=!show;btn.setAttribute('aria-expanded',show);
+ closeMenus();panel.hidden=!show;
+ for(const other of toggles)if(other.getAttribute('aria-controls')===panel.id)other.setAttribute('aria-expanded',show);
+ if(show&&btn===$('meta'))$('follow').focus();
 };
 document.addEventListener('click',e=>{if(!e.target.closest('.menu,[aria-controls]'))closeMenus()});
 function swatches(name){
@@ -742,8 +990,8 @@ window.addEventListener('keydown',e=>{
  wake();
  if(e.key==='Escape'){closeMenus();cinema=false;fullIcon();return}
  if(e.ctrlKey||e.altKey||e.metaKey)return;
+ if(e.target.matches('input,select'))return;
  if(e.code==='KeyF')$('full').click();
- if(e.target.tagName==='INPUT')return;
  if(e.code==='Space'&&!e.repeat&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}
  if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();seek(position()+(e.code==='ArrowLeft'?-5:5))}
 });

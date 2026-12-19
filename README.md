@@ -15,6 +15,21 @@ Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren uta
 
 Appen läser ljudet i minnet på enheten. Den skickar inte låten till någon server. Om webbläsaren tillåter lokal lagring sparas vald bana, tema och egna färger i `localStorage` under nyckeln `musiccue.1`. När du öppnar appen igen behöver du välja ljudfilen på nytt.
 
+### Välj vad kulan följer
+
+Klicka på raden under låttiteln eller öppna **Inställningar → Kulan följer**. Du kan byta läge under uppspelningen.
+
+| Läge | Kulan landar på |
+| --- | --- |
+| Rytm (standard) | Tydliga anslag i hela låten, även synkoper. Längre pauser ger längre hopp. |
+| Bas | Låga toner och bastrumma. |
+| Trummor | Ljusa, korta slag som virvel och hi-hat. |
+| Melodi | Tonanslag. Tonhöjden påverkar plattformarnas höjd. |
+| Grundpuls | Den uppskattade pulsen eller det tempo du ställer in manuellt. |
+| Separat ljudspår | Anslag i en egen ljudfil medan huvudlåten hörs. |
+
+Instrumentlägena uppskattar anslag i en färdig mix. Instrument som delar frekvensområde kan ge träffar i samma läge. För att följa ett specifikt instrument, välj först hela låten och sedan **Välj separat ljudspår** i inställningarna. Använd en isolerad stämma med samma startpunkt som huvudlåten, inklusive eventuell inledande tystnad. När du byter huvudlåt rensas det separata spåret.
+
 ### Spelaren
 
 Klicka i vågformen för att hoppa i låten. I spelaren finns också knappar för att börja om, pausa, stänga av ljudet och upprepa låten. När kontrollerna döljs under uppspelning kan du röra musen eller trycka på scenen för att visa dem igen.
@@ -40,7 +55,7 @@ När ett reglage har fokus styr piltangenterna reglaget.
 | Kulan studsar dubbelt så ofta som du vill | Halvera tempot, exempelvis från 160 till 80 BPM. |
 | Ljuseffekterna känns för starka | Sänk **Ljusstyrka**. |
 
-Manuellt tempo ger jämna tidsintervall mellan träffarna och påverkar bara banan. Låten spelas i sin vanliga hastighet. **Återställ** tar tillbaka de ursprungliga träfftiderna, nollställer förskjutningen och sätter ljusstyrkan till 100 %.
+Välj **Grundpuls** för att visa temporeglaget. Manuellt tempo ger jämna tidsintervall mellan träffarna och påverkar bara banan. Låten spelas i sin vanliga hastighet. **Återställ** tar tillbaka de ursprungliga träfftiderna, nollställer förskjutningen och sätter ljusstyrkan till 100 %.
 
 ## Så fungerar det
 
@@ -49,14 +64,15 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 ### Från ljudfil till träfftider
 
 1. **Avkodning.** `load()` läser filen med Web Audio API och `decodeAudioData()`. Analysen använder en monosignal. Om stereokanalerna nästan tar ut varandra väljs den starkare kanalen. Uppspelningen använder originalljudet.
-2. **Anslag.** `analyze()` mäter energin i tre frekvensband var femte millisekund. Den letar efter snabba ökningar, ger basen extra vikt och anpassar känsligheten till den lokala ljudnivån.
-3. **Tempo och placering.** Autokorrelation hittar återkommande mönster inom ungefär 65–185 BPM. Upp till de första 24 sekunderna används för att placera det första slaget. Därefter justeras de förväntade träfftiderna mot närliggande anslag genom hela låten.
-4. **Resultat.** `bpm` anger uppskattat tempo, `beats` innehåller träfftider i sekunder och `heights` styr variationen i banans höjd och kulans hopp. `demoSong()` syntetiserar demolåten och ger den förutbestämda träfftider.
+2. **Rytm och instrument.** En inbäddad Web Worker kör `rhythm()`. Var tionde millisekund jämförs ett FFT-spektrum med ljudet 20 ms tidigare. Låga frekvenser, tydliga tontoppar och breda diskantanslag analyseras var för sig. `onsets()` väljer lokala toppar med minst 135 ms mellan träffarna. Om webbläsaren saknar stöd för en worker körs analysen på huvudtråden.
+3. **Grundpuls.** `analyze()` använder tre frekvensband och autokorrelation för att hitta ett tempo kring 65–185 BPM. Tiderna finjusteras mot närliggande anslag.
+4. **Resultat.** Varje läge har egna träfftider i sekunder (`beats`) och värden för höjd och ljus (`heights`). Demolåten använder händelser från sin synt i stället för att analysera ljudet.
 
 ### Från träfftider till bild
 
 - `position()` räknar ut uppspelningstiden från `AudioContext.currentTime`. `tick()` begär nästa bild med `requestAnimationFrame()`.
-- `render(t)` hittar de två omgivande träffarna med binärsökning. Mellan dem följer kulan en parabel. För en andel `u` av hoppet ger `4 × u × (1 − u)` noll extra höjd vid båda träffarna och maximal höjd halvvägs.
+- `buildCourse()` placerar varje tangent vid `x = fart × träfftid`. Dubbelt så lång tid till nästa anslag ger dubbelt avstånd. Kulan och kameran håller samma horisontella fart oavsett tempo. Täta anslag ger smalare tangenter.
+- `pathPosition()` beräknar en kastbåge mellan två träffar. Tangenternas höjd varierar med musiken. Startens vertikala hastighet anpassas till höjdskillnaden och tiden till nästa träff. Accelerationen är konstant under varje hopp och sänks för långa hopp så att kulan stannar i bild.
 - `platform()` väljer mellan `key()`, `drum()` och `gem()`. Canvas 2D skapar djup med skuggning, gradienter och överlagrade ljuseffekter. `ribbon()` ritar ljusspåret och `sparks()` partiklarna vid en träff.
 - `waveform()` sammanfattar ljudnivån i 720 värden. Spelaren ritar vågformen på en separat canvas.
 
@@ -72,11 +88,19 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Öppna [localhost på port 8000](http://127.0.0.1:8000/). Lägg eventuella privata testlåtar i `audio/` och exporter i `exports/`. Git ignorerar dessa mappar.
 
+Kör de automatiska ljudtesterna med Node.js från repots rot.
+
+```sh
+node --test tests/rhythm.test.cjs
+```
+
 ### Manuell kontroll efter en ändring
 
-- [ ] Starta **Stjärnfall**. Kontrollera att spelaren visar 108 BPM och att träffarna följer pulsen.
+- [ ] Starta **Stjärnfall**. Kontrollera att spelaren visar 108 BPM och jämför träffarna i **Rytm**, **Bas** och **Grundpuls**.
+- [ ] Växla mellan **Rytm** och **Bas**. Kontrollera att avstånden ändras medan banan rör sig med jämn fart.
 - [ ] Pausa mitt i ett hopp, spola och fortsätt. Kontrollera att kulan följer den nya positionen.
 - [ ] Läs in en egen låt med tydlig puls. Jämför träffarna i början och slutet.
+- [ ] Välj en separat stämma och kontrollera att bara huvudlåten hörs.
 - [ ] Ändra tempo och förskjutning. Kontrollera att **Återställ** återger originalanalysen.
 - [ ] Prova alla tre banorna, egna färger, upprepning och helskärm i både stående och liggande format.
 
@@ -86,8 +110,8 @@ Följande är förslag i prioriterad ordning. De ingår ännu inte i appen.
 
 | Prioritet | Begränsning i dag | Föreslagen förbättring |
 | --- | --- | --- |
-| 1 | Svaga trummor, långa intron och tempobyten kan ge fel puls. | Lägg till automatiska tester med kända träfftider, lokal tempoberäkning och knappar för halv eller dubbel takt. |
-| 2 | Hela låten avkodas i minnet och analysen körs på huvudtråden. Långa låtar kan göra gränssnittet trögt. | Flytta analysen till en Web Worker och visa förloppet med möjlighet att avbryta. |
-| 3 | Kulan följer pulsen och kan missa melodins enskilda toner. | Lägg till ett melodiläge där tonanslag styr träffarna och tonhöjd styr plattformarnas placering. Börja med tydliga pianostämmor. |
+| 1 | Svaga trummor, långa intron och tempobyten kan ge fel puls. | Lägg till lokal tempoberäkning och knappar för halv eller dubbel takt. |
+| 2 | Hela låten avkodas i minnet. | Minska minnesbehovet och visa analysens förlopp. |
+| 3 | Ackord och övertoner kan förväxlas med melodin. | Följ sammanhängande tonföljder och jämför med isolerade stämmor. |
 | 4 | Upplevelsen går bara att spela upp i webbläsaren. | Exportera bild och ljud tillsammans i stående 9:16 eller liggande 16:9. Kontrollera synken efter export. |
 | 5 | Banorna delar samma rörelsemodell och simulerar djup i 2D. | Prova räls, tunnlar och flera kulor för olika instrument. Behåll ljudklockan som gemensam tidsreferens. |

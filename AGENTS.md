@@ -1,4 +1,4 @@
-# Music Cue
+# Lumelo
 
 - Svara och dokumentera kort och koncist på svenska. Ta bara med relevanta detaljer.
 - Appen körs direkt från `index.html` utan byggsteg. Web Audio API styr tiden och Canvas 2D ritar kulbanan.

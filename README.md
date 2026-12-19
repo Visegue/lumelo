@@ -1,10 +1,10 @@
-# Music Cue
+# Lumelo
 
-Music Cue gör en kulbana av en låt. En glaskula studsar i takt med musiken och lämnar ett ljusspår efter sig. Varje träff får en tangent, trumma eller kristall att lysa upp i mörkret.
+Lumelo gör en kulbana av en låt. En glaskula studsar i takt med musiken och lämnar ett ljusspår efter sig. Varje träff får en tangent, trumma eller kristall att lysa upp i mörkret.
 
 Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren utan installation, byggsteg, externa bibliotek eller konto.
 
-![Rendering av en glaskula som studsar mellan tangenter i neonljus](docs/music-cue.png)
+![Rendering av en glaskula som studsar mellan tangenter i neonljus](docs/lumelo.png)
 
 ## Kom igång
 
@@ -13,7 +13,7 @@ Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren uta
 3. Klicka på **Välj låt** eller dra en ljudfil till fönstret. Uppspelningen börjar när analysen är klar. Prova MP3 eller WAV först. Stöd för andra format, till exempel M4A, FLAC och Ogg, beror på webbläsarens ljudavkodare.
 4. Öppna **Tangenter** för att byta till **Trummor** eller **Kristaller**. Öppna **Neon** för att välja **Norrsken**, **Solnedgång**, **Pastell** eller fyra egna färger. Du kan byta både bana och färger under uppspelningen.
 
-Appen läser ljudet i minnet på enheten. Den skickar inte låten till någon server. Om webbläsaren tillåter lokal lagring sparas vald bana, tema och egna färger i `localStorage` under nyckeln `musiccue.1`. När du öppnar appen igen behöver du välja ljudfilen på nytt.
+Appen läser ljudet i minnet på enheten. Den skickar inte låten till någon server. Om webbläsaren tillåter lokal lagring sparas vald bana, tema och egna färger i `localStorage` under nyckeln `lumelo.1`. När du öppnar appen igen behöver du välja ljudfilen på nytt.
 
 ### Välj vad kulan följer
 

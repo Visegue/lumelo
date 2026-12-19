@@ -1,0 +1,6 @@
+.DS_Store
+Thumbs.db
+
+# Lokala testlåtar och exporter
+/audio/
+/exports/

@@ -5,7 +5,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
-const code=html.match(/<script id="analysis">([\s\S]*?)<\/script>/)[1];
+const code=html.match(/<script id="analysis">([\s\S]*?)<\/script>/i)[1];
 const runtime=vm.createContext({});
 vm.runInContext(code,runtime);
 const {rhythm,buildCourse,pathPosition,analyze}=runtime;

@@ -5,8 +5,8 @@ const path=require('node:path');
 const vm=require('node:vm');
 
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
-const analysis=html.match(/<script id="analysis">([\s\S]*?)<\/script>/)[1];
-const app=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const analysis=html.match(/<script id="analysis">([\s\S]*?)<\/script>/i)[1];
+const app=html.match(/<script>([\s\S]*?)<\/script>/i)[1];
 const section=(from,to)=>app.slice(app.indexOf(from),app.indexOf(to));
 const player=vm.runInNewContext([
  analysis,

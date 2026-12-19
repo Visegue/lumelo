@@ -15,9 +15,17 @@ async function asset(name, ext, contents) {
   return filename;
 }
 
-const [, styles] = source.match(/<style>([\s\S]*?)<\/style>/);
-const [, analysis] = source.match(/<script id="analysis">([\s\S]*?)<\/script>/);
-const [, app] = source.match(/<script>([\s\S]*?)<\/script>/);
+function block(open, close) {
+  const start = source.indexOf(open);
+  const end = source.indexOf(close, start + open.length);
+  if (start < 0 || end < 0 || start !== source.lastIndexOf(open)) {
+    throw new Error('Förväntade ett block med ' + open);
+  }
+  return source.slice(start + open.length, end);
+}
+const styles = block('<style>', '</style>');
+const analysis = block('<script id="analysis">', '</script>');
+const app = block('<script>', '</script>');
 const css = await asset('style', 'css', styles);
 const worker = await asset('analysis', 'js', analysis);
 const main = await asset('lumelo', 'js', app);

@@ -1,6 +1,9 @@
-*
-!index.html
-!vercel.json
-!scripts/
-scripts/*
-!scripts/build.mjs
+/*
+!/index.html
+!/vercel.json
+!/scripts
+/scripts/*
+!/scripts/build.mjs
+!/tests
+/tests/*
+!/tests/*.test.cjs

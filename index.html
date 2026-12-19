@@ -929,10 +929,10 @@ window.ondragleave=e=>{if(!e.relatedTarget)$('drop').hidden=true};
 window.ondrop=e=>{e.preventDefault();$('drop').hidden=true;load(e.dataTransfer.files[0])};
 const toggles=[...document.querySelectorAll('button[aria-controls]')];
 function closeMenus(){
- for(const btn of toggles){btn.setAttribute('aria-expanded',false);$(btn.getAttribute('aria-controls')).hidden=true}
+ for(const btn of toggles){btn.setAttribute('aria-expanded',false);document.getElementById(btn.getAttribute('aria-controls')).hidden=true}
 }
 for(const btn of toggles)btn.onclick=()=>{
- const panel=$(btn.getAttribute('aria-controls')),show=panel.hidden;
+ const panel=document.getElementById(btn.getAttribute('aria-controls')),show=panel.hidden;
  closeMenus();panel.hidden=!show;
  for(const other of toggles)if(other.getAttribute('aria-controls')===panel.id)other.setAttribute('aria-expanded',show);
  if(show&&btn===$('meta'))$('follow').focus();

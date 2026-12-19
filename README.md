@@ -6,6 +6,8 @@ Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren uta
 
 ![Rendering av en glaskula som studsar mellan tangenter i neonljus](docs/lumelo.png)
 
+[Öppna Lumelo](https://lumelo-chi.vercel.app)
+
 ## Kom igång
 
 1. Öppna `index.html` i en modern webbläsare.
@@ -95,7 +97,7 @@ node --test tests/*.test.cjs
 node scripts/build.mjs
 ```
 
-Vercel publicerar bara filerna i `dist/`. Bygget delar upp HTML, CSS och JavaScript så att webbplatsen kan blockera inline-skript. Se [bidragsguiden](CONTRIBUTING.md) och [säkerhetspolicyn](SECURITY.md).
+Vercel kör testerna före varje bygge och publicerar bara filerna i `dist/`. Bygget delar upp HTML, CSS och JavaScript så att webbplatsen kan blockera inline-skript. Se [bidragsguiden](CONTRIBUTING.md) och [säkerhetspolicyn](SECURITY.md).
 
 ### Manuell kontroll efter en ändring
 

@@ -13,7 +13,7 @@ const player=vm.runInNewContext([
  section('function rand(', 'const palettes='),
  section('function demoSong(', 'function initAudio('),
  section('const modes=', "$('follow').onchange"),
- '({demo,setTrack,follow,pathPosition,track:()=>track,position,audibleTime,',
+ '({demo,setTrack,follow,pathPosition,analyzeTrack,track:()=>track,position,audibleTime,',
  ' play(context,offset,repeat){audio=context;started=context.currentTime-offset;paused=offset;loop=repeat;playing=true}})'
 ].join('\n'),{
  Math,performance:{now:()=>2000},$:()=>({}),stop(){},draw(){},updateControls(){}
@@ -39,8 +39,6 @@ test('Stjärnfall landar på varje klockton, inklusive mellantoner men utan eko 
  }
  player.follow('rhythm');
  assert.equal(track().beats.length,168);
- setTrack({...demo,demo:false});
- assert.equal(track().mode,'rhythm');
  setTrack(demo);
  assert.equal(track().mode,'melody');
 });
@@ -64,4 +62,17 @@ test('spolning håller positionen under ljudfördröjningen och övergången vid
  player.play(context,player.demo.duration-.25,true);
  context.currentTime+=.5;
  assert.ok(Math.abs(player.position()-.125)<1e-9);
+});
+
+test('enbart ljudet från Stjärnfall ger samma 120 meloditräffar som noterna',()=>{
+ const {demo,analyzeTrack,setTrack,track}=player;
+ const {samples,rate,duration}=demo;
+ const result=analyzeTrack({samples,rate});
+ setTrack({...result,samples,duration,name:'Blindtest'});
+ assert.equal(track().mode,'melody');
+ const expected=demo.parts.melody.beats;
+ assert.equal(track().beats.length,expected.length);
+ expected.forEach((t,i)=>assert.ok(Math.abs(track().beats[i]-t)<.02,'Ton '+i));
+ player.follow('rhythm');
+ assert.equal(track().mode,'rhythm');
 });

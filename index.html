@@ -664,20 +664,26 @@ function demoSong(){
      const env=Math.min(1,x*(bass?38:200))*Math.exp(-5*x/length)*Math.min(1,(lengthSamples-j)/500);
      samples[start+j]+=gain*env*(Math.sin(p)+.21*Math.sin(p*2.002)+.085*Math.sin(p*(bass?3:4.01)));
    }
+   return start/rate;
  }
  const parts={};
  for(const name of ['rhythm','bass','drums','melody'])parts[name]={beats:[],heights:[]};
  function hit(name,t,h){parts[name].beats.push(t);parts[name].heights.push(h)}
+ function bell(t,midi,length,gain){
+   const onset=note(t,midi,length,gain);
+   hit('melody',onset,(midi-60)/40);
+ }
  const heights=beats.map((t,i)=>{
    const bar=Math.floor(i/8)%4,root=[40,36,43,38][bar];
    const lead=lines[bar][i%8]+(i>=32&&i<64?12:0);
-   note(t,lead,1.55,.235);note(t+step*.75,lead,1,.051);
-   hit('rhythm',t,i%2?.68:1);hit('melody',t,(lead-60)/40);
+   bell(t,lead,1.55,.235);
+   note(t+step*.75,lead,1,.051); // Svagt eko utan egen studs.
+   hit('rhythm',t,i%2?.68:1);
    if(i%2===0){note(t,root,1.46,.24,true);hit('bass',t,.9)}
    if(i%2)hit('drums',t,.95);
    if(i%4===2){
      const off=t+step*.5;
-     note(off,lead-5,.85,.155);hit('melody',off,(lead-65)/40);hit('rhythm',off,.62);
+     bell(off,lead-5,.85,.155);hit('rhythm',off,.62);
    }
    if(i%4===0||i%4===3){
      const off=t+step*(i%4===0?.5:.625);
@@ -719,12 +725,22 @@ function setTrack(song){
  $('seek').max=track.duration;$('end').textContent=clock(track.duration);
  $('delay').value=0;$('guideOption').disabled=true;
  $('guideName').textContent='Välj ett spår med samma starttid som låten. Bara huvudlåten hörs.';
- follow('rhythm');
+ follow(song.demo?'melody':'rhythm');
 }
 function clock(t){return Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0')}
+function audibleTime(context){
+ // Ljudklockan kan ligga före det som hunnit ut till högtalarna.
+ const stamp=context.state==='running'&&context.getOutputTimestamp?.();
+ if(stamp?.performanceTime>0){
+   const elapsed=(performance.now()-stamp.performanceTime)/1000;
+   return Math.min(context.currentTime,stamp.contextTime+Math.max(0,elapsed));
+ }
+ return context.currentTime-(context.outputLatency||0);
+}
 function position(){
  if(!playing)return paused;
- const raw=Math.max(0,audio.currentTime-started);
+ // Behåll vald position medan de första ljudbuffertarna efter spolning fylls.
+ const raw=Math.max(paused,audibleTime(audio)-started);
  return loop?raw%track.duration:Math.min(track.duration,raw);
 }
 function initAudio(){
@@ -883,7 +899,10 @@ $('guideBtn').onclick=()=>{$('guide').value='';$('guide').click()};
 $('guide').onchange=e=>load(e.target.files[0],true);
 function updateControls(){
  const bpm=(Math.round(track.bpm*10)/10).toLocaleString('sv-SE');
- $('description').textContent=modes[track.mode][1]+' '+track.beats.length+' träffar.';
+ const description=track.demo&&track.mode==='melody'
+   ? 'Kulan följer klockmelodin i Stjärnfall, inklusive mellantonerna.'
+   : modes[track.mode][1];
+ $('description').textContent=description+' '+track.beats.length+' träffar.';
  $('meta').textContent=modes[track.mode][0]+' · '+bpm+' BPM';
  $('bpm').textContent=bpm+' BPM';$('light').textContent=$('glow').value+' %';
  $('offset').textContent=(+$('delay').value>0?'+':'')+$('delay').value+' ms';

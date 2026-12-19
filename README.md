@@ -11,7 +11,7 @@ Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren uta
 ## Kom igång
 
 1. Öppna `index.html` i en modern webbläsare.
-2. Tryck på **Spela** för att prova **Stjärnfall**, den inbyggda demolåten på 108 BPM.
+2. Tryck på **Spela** för att prova **Stjärnfall** på 108 BPM. Kulan följer klockmelodin. Välj **Rytm** om du också vill se studsar på trumslagen mellan tonerna.
 3. Klicka på **Välj låt** eller dra en ljudfil till fönstret. Uppspelningen börjar när analysen är klar. Prova MP3 eller WAV först. Stöd för andra format, till exempel M4A, FLAC och Ogg, beror på webbläsarens ljudavkodare.
 4. Öppna **Tangenter** för att byta till **Trummor** eller **Kristaller**. Öppna **Neon** för att välja **Norrsken**, **Solnedgång**, **Pastell** eller fyra egna färger. Du kan byta både bana och färger under uppspelningen.
 
@@ -23,10 +23,10 @@ Klicka på raden under låttiteln eller öppna **Inställningar → Kulan följe
 
 | Läge | Kulan landar på |
 | --- | --- |
-| Rytm (standard) | Tydliga anslag i hela låten, även synkoper. Längre pauser ger längre hopp. |
+| Rytm (standard för egna låtar) | Tydliga anslag i hela låten, även synkoper. Längre pauser ger längre hopp. |
 | Bas | Låga toner och bastrumma. |
 | Trummor | Ljusa, korta slag som virvel och hi-hat. |
-| Melodi | Tonanslag. Tonhöjden påverkar plattformarnas höjd. |
+| Melodi (standard för Stjärnfall) | Tonanslag. Tonhöjden påverkar plattformarnas höjd. |
 | Grundpuls | Den uppskattade pulsen eller det tempo du ställer in manuellt. |
 | Separat ljudspår | Anslag i en egen ljudfil medan huvudlåten hörs. |
 
@@ -72,7 +72,7 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 
 ### Från träfftider till bild
 
-- `position()` räknar ut uppspelningstiden från `AudioContext.currentTime`. `tick()` begär nästa bild med `requestAnimationFrame()`.
+- `position()` följer ljudutgångens tid via `getOutputTimestamp()`. När tidsstämpeln saknas används ljudklockan och eventuell rapporterad utgångsfördröjning. `tick()` begär nästa bild med `requestAnimationFrame()`.
 - `buildCourse()` placerar varje tangent vid `x = fart × träfftid`. Dubbelt så lång tid till nästa anslag ger dubbelt avstånd. Kulan och kameran håller samma horisontella fart oavsett tempo. Täta anslag ger smalare tangenter.
 - `pathPosition()` beräknar en kastbåge mellan två träffar. Tangenternas höjd varierar med musiken. Startens vertikala hastighet anpassas till höjdskillnaden och tiden till nästa träff. Accelerationen är konstant under varje hopp och sänks för långa hopp så att kulan stannar i bild.
 - `platform()` väljer mellan `key()`, `drum()` och `gem()`. Canvas 2D skapar djup med skuggning, gradienter och överlagrade ljuseffekter. `ribbon()` ritar ljusspåret och `sparks()` partiklarna vid en träff.
@@ -101,7 +101,7 @@ Vercel kör testerna före varje bygge och publicerar bara filerna i `dist/`. By
 
 ### Manuell kontroll efter en ändring
 
-- [ ] Starta **Stjärnfall**. Kontrollera att spelaren visar 108 BPM och jämför träffarna i **Rytm**, **Bas** och **Grundpuls**.
+- [ ] Starta **Stjärnfall**. Kontrollera att spelaren visar **Melodi · 108 BPM**. Lyssna efter den extra tonen mellan tredje och fjärde slaget och jämför med **Rytm**.
 - [ ] Växla mellan **Rytm** och **Bas**. Kontrollera att avstånden ändras medan banan rör sig med jämn fart.
 - [ ] Pausa mitt i ett hopp, spola och fortsätt. Kontrollera att kulan följer den nya positionen.
 - [ ] Läs in en egen låt med tydlig puls. Jämför träffarna i början och slutet.

@@ -23,5 +23,5 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - run: node --test tests/*.test.cjs
+      - run: node --test tests/*.test.cjs suno/*.test.mjs
       - run: node scripts/build.mjs

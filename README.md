@@ -81,6 +81,10 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 - `platform()` väljer mellan `key()`, `drum()` och `gem()`. Canvas 2D skapar djup med skuggning, gradienter och överlagrade ljuseffekter. `ribbon()` ritar ljusspåret och `sparks()` partiklarna vid en träff.
 - `waveform()` sammanfattar ljudnivån i 720 värden. Spelaren ritar vågformen på en separat canvas.
 
+## Suno
+
+[Prova Suno lokalt](suno/README.md) för att testa inloggning, låtlista och MP3-behörighet.
+
 ## Utveckling och testning
 
 Redigera `index.html` och ladda om sidan. För att lägga till ett tema, utöka `palettes` före posten `Egna`. En ny typ av bana behöver en post i `types`, en SVG-symbol med samma id och en ritfunktion som anropas från `platform()`.

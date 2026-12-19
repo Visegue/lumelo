@@ -1,0 +1,64 @@
+const escape = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+
+function button(path, title, secondary = false) {
+  return `<form method="post" action="${path}"><button class="${secondary?'secondary':''}">${title}</button></form>`;
+}
+
+function library(session) {
+  const {songs, next, client} = session;
+  const rows = songs.map(({title,status},index) => `<li>
+    <div><strong>${escape(title)}</strong>${status?`<small>${escape(status)}</small>`:''}</div>
+    ${client.canCheck?button('/check/'+index,'Kontrollera MP3',true):''}
+  </li>`).join('');
+  return `<h1>Ditt Suno-bibliotek</h1>
+    <p>${client.canCheck?'Kontrollera om en låt går att ladda ned. Ingen fil hämtas och inga krediter bekräftas.':'Kontrollen av nedladdningar är inte tillgänglig. Du kan fortfarande läsa biblioteket.'}</p>
+    ${rows?`<ol>${rows}</ol>`:'<p>Inga låtar på den här sidan.</p>'}
+    <footer>${next?button('/next','Nästa sida'):''}${session.page?button('/first','Första sidan',true):''}
+    ${button('/logout','Koppla från',true)}</footer>`;
+}
+
+export function page(session, notice = '') {
+  return `<!doctype html><html lang="sv"><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Suno · Lumelo</title>
+  <style>
+  *{box-sizing:border-box}
+  body{margin:0;color:#f8f6ff;background:radial-gradient(ellipse at 60% 0%,#21163f,transparent 58%),#080916;
+       font:16px/1.5 system-ui,sans-serif;min-height:100vh;padding:clamp(28px,8vh,100px) 18px}
+  main{margin:auto;max-width:660px}
+  header,li,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  header{margin-bottom:28px;font-size:21px;font-weight:720;letter-spacing:-.7px}
+  header span{font-size:13px;font-weight:500;letter-spacing:0;color:#aaa9c9}
+  b{color:#71f0ef;text-shadow:0 0 16px #2cf8ff;margin-right:8px}
+  section{padding:clamp(20px,5vw,40px);background:#121225ed;border:1px solid #ffffff20;border-radius:26px;box-shadow:0 16px 70px #0005}
+  h1{font-size:clamp(25px,5vw,35px);line-height:1.13;letter-spacing:-1.3px;margin:0 0 15px}
+  p{color:#cbc9e5;margin:0 0 24px;max-width:52ch}
+  small{display:block;color:#a6a6c3;margin-top:16px;line-height:1.6}
+  button{font:inherit;font-weight:650;border:1px solid transparent;border-radius:30px;background:#c4b5ff;color:#151126;padding:12px 23px;cursor:pointer}
+  button:hover{filter:brightness(1.17)}button:focus-visible{outline:3px solid #74f6ec;outline-offset:3px}
+  .secondary{background:#24223d;color:#e4deff;border-color:#494369;padding:9px 15px;font-size:14px;white-space:nowrap}
+  ol{padding:0}li{padding:16px 0;border-top:1px solid #ffffff19;overflow-wrap:anywhere}
+  li small{margin-top:5px;color:#75efde}footer{margin-top:26px;flex-wrap:wrap}
+  aside{background:#43233b;color:#ffdbec;padding:15px;margin-bottom:20px;border-radius:12px}
+  svg{display:block;width:100%;margin-bottom:24px}
+  @media(max-width:470px){li{align-items:flex-start;flex-direction:column}}
+  </style><main><header><div><b>●</b>Lumelo</div><span>Lokalt test · Suno</span></header>
+  <section>${notice?`<aside role="alert">${escape(notice)}</aside>`:''}
+  ${session?.client?library(session):`
+  <svg aria-hidden="true" viewBox="0 0 520 126" fill="none">
+   <defs>
+    <linearGradient id="light"><stop stop-color="#6350ab"/><stop offset=".46" stop-color="#ef8ef2"/><stop offset="1" stop-color="#4ee6f1"/></linearGradient>
+    <radialGradient id="glass" cx=".35" cy=".2" r=".8"><stop stop-color="white"/><stop offset=".48" stop-color="#b593fc"/><stop offset=".85" stop-color="#542d8e"/><stop offset="1" stop-color="#ef85ea"/></radialGradient>
+    <filter id="blur" x="-80%" y="-100%" width="260%" height="300%"><feGaussianBlur stdDeviation="7"/></filter>
+   </defs>
+   <path d="M0 39Q38 39 83 92Q169 -62 273 96Q362 -28 435 80Q476 29 520 42" stroke="url(#light)" stroke-dasharray="3 5" stroke-width="2"/>
+   <path id="pads" d="M48 99h70M234 103h78M398 87h74" stroke="url(#light)" stroke-width="9" stroke-linecap="round"/>
+   <use href="#pads" filter="url(#blur)"/><circle cx="182" cy="17" r="15" fill="url(#glass)" stroke="#ffedff"/>
+  </svg>
+  <h1>Hitta dina låtar i Suno</h1>
+  <p>Logga in hos Suno för att se dina låtar och kontrollera vilka som är tillgängliga som MP3.</p>
+  ${button('/connect','Anslut Suno →')}
+  <small>Lumelo begär åtkomst till bibliotek och nedladdning. Testet hämtar inga ljudfiler och godkänner inga kredituttag. Sessionen stängs efter högst 15 minuter.</small>
+  <small>Du kommer tillbaka till 127.0.0.1:8174 på den här datorn.</small>`}
+  </section></main></html>`;
+}

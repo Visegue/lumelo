@@ -1,0 +1,31 @@
+// Behåll en fristående lokal HTML-fil. Publicera bara de fyra webbresurserna.
+import { readFile, mkdir, writeFile, readdir, unlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+
+const source = await readFile('index.html', 'utf8');
+await mkdir('dist', { recursive: true });
+const old = await readdir('dist');
+if (old.some(name => !/^(index\.html|style\.[a-f0-9]{16}\.css|(analysis|lumelo)\.[a-f0-9]{16}\.js)$/.test(name))) {
+  throw new Error('Oväntad fil i dist. Kontrollera innehållet före publicering.');
+}
+async function asset(name, ext, contents) {
+  const hash = createHash('sha256').update(contents).digest('hex').slice(0, 16);
+  const filename = name + '.' + hash + '.' + ext;
+  await writeFile('dist/' + filename, contents);
+  return filename;
+}
+
+const [, styles] = source.match(/<style>([\s\S]*?)<\/style>/);
+const [, analysis] = source.match(/<script id="analysis">([\s\S]*?)<\/script>/);
+const [, app] = source.match(/<script>([\s\S]*?)<\/script>/);
+const css = await asset('style', 'css', styles);
+const worker = await asset('analysis', 'js', analysis);
+const main = await asset('lumelo', 'js', app);
+const html = source
+  .replace('<style>' + styles + '</style>', '<link rel="stylesheet" href="/' + css + '">')
+  .replace('<script id="analysis">' + analysis + '</script>', '<script id="analysis" src="/' + worker + '"></script>')
+  .replace('<script>' + app + '</script>', '<script src="/' + main + '"></script>');
+await writeFile('dist/index.html', html);
+for (const name of old) {
+  if (!['index.html', css, worker, main].includes(name)) await unlink('dist/' + name);
+}

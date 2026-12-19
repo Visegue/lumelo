@@ -13,7 +13,7 @@ Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren uta
 3. Klicka på **Välj låt** eller dra en ljudfil till fönstret. Uppspelningen börjar när analysen är klar. Prova MP3 eller WAV först. Stöd för andra format, till exempel M4A, FLAC och Ogg, beror på webbläsarens ljudavkodare.
 4. Öppna **Tangenter** för att byta till **Trummor** eller **Kristaller**. Öppna **Neon** för att välja **Norrsken**, **Solnedgång**, **Pastell** eller fyra egna färger. Du kan byta både bana och färger under uppspelningen.
 
-Appen läser ljudet i minnet på enheten. Den skickar inte låten till någon server. Om webbläsaren tillåter lokal lagring sparas vald bana, tema och egna färger i `localStorage` under nyckeln `lumelo.1`. När du öppnar appen igen behöver du välja ljudfilen på nytt.
+Använd ljudfiler på högst 128 MiB och 15 minuter. Appen läser ljudet i minnet på enheten. Den skickar inte låten till någon server. Om webbläsaren tillåter lokal lagring sparas vald bana, tema och egna färger i `localStorage` under nyckeln `lumelo.1`. När du öppnar appen igen behöver du välja ljudfilen på nytt.
 
 ### Välj vad kulan följer
 
@@ -91,8 +91,11 @@ python3 -m http.server 8000 --bind 127.0.0.1
 Kör de automatiska ljudtesterna med Node.js från repots rot.
 
 ```sh
-node --test tests/rhythm.test.cjs
+node --test tests/*.test.cjs
+node scripts/build.mjs
 ```
+
+Vercel publicerar bara filerna i `dist/`. Bygget delar upp HTML, CSS och JavaScript så att webbplatsen kan blockera inline-skript. Se [bidragsguiden](CONTRIBUTING.md) och [säkerhetspolicyn](SECURITY.md).
 
 ### Manuell kontroll efter en ändring
 

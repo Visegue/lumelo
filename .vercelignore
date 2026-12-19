@@ -1,0 +1,6 @@
+*
+!index.html
+!vercel.json
+!scripts/
+scripts/*
+!scripts/build.mjs

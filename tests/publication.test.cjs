@@ -1,0 +1,42 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const vm=require('node:vm');
+const {execFileSync}=require('node:child_process');
+
+const root=path.join(__dirname,'..');
+const config=require('../vercel.json');
+
+test('bygget publicerar bara appens filer och skyddar lokal konfiguration',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lumelo-test-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  fs.copyFileSync(path.join(root,'index.html'),path.join(dir,'index.html'));
+  fs.writeFileSync(path.join(dir,'.env.local'),'test');
+  const build=()=>execFileSync(process.execPath,[path.join(root,'scripts/build.mjs')],{cwd:dir,stdio:'pipe'});
+  build();
+  build();
+  const output=path.join(dir,config.outputDirectory);
+  const html=fs.readFileSync(path.join(output,'index.html'),'utf8');
+  assert.doesNotMatch(html,/<style[ >]|<script(?![^>]* src=)|\son\w+=|\sstyle=/i);
+  const assets=[...html.matchAll(/(?:src|href)="\/([\w.]+)"/g)].map(m=>m[1]);
+  assert.equal(assets.length,3);
+  assert.deepEqual(fs.readdirSync(output).sort(),[...assets,'index.html'].sort());
+  for(const name of assets.filter(s=>s.endsWith('.js'))){
+    const code=fs.readFileSync(path.join(output,name),'utf8');
+    new vm.Script(code);
+    assert.doesNotMatch(code,/\.innerHTML\s*=|\beval\(|\bfetch\(/);
+  }
+  fs.writeFileSync(path.join(output,'private.wav'),'test');
+  assert.throws(build,/Oväntad fil/);
+});
+
+test('Vercel blockerar externa skript, nätverksanrop och inramning',()=>{
+  const headers=config.headers.find(entry=>entry.source==='/(.*)').headers;
+  const policy=headers.find(h=>h.key==='Content-Security-Policy').value.split('; ');
+  for(const rule of ["default-src 'none'","connect-src 'none'","frame-ancestors 'none'",
+                     "worker-src 'self'","script-src 'self'","style-src 'self'"]){
+    assert.ok(policy.includes(rule),rule);
+  }
+});

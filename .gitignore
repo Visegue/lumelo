@@ -1,6 +1,28 @@
 .DS_Store
 Thumbs.db
 
+# Lokala verktyg och hemligheter
+/.codex/
+.vercel
+/dist/
+node_modules/
+.env*
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+
 # Lokala testlåtar och exporter
 /audio/
 /exports/
+*.mp3
+*.m4a
+*.wav
+*.ogg
+*.flac
+*.aac
+*.aiff
+*.mp4
+*.webm
+*.mov

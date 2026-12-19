@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#070811">
 <title>Lumelo – Musikkulbana</title>
 <style>
+.symbols{display:none}
 *{box-sizing:border-box}
 :root{color-scheme:dark;--accent:#c8b7ff;--edge:#ffffff21;--panel:rgba(17,17,29,.92)}
 body{margin:0;color:#f6f5ff;background:#05050c;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none;overflow:hidden}
@@ -117,7 +118,7 @@ header,.player{transition:opacity .32s}
 </style>
 </head>
 <body>
-<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg">
 <symbol id="keys" viewBox="0 0 24 24"><rect x="3" y="12" width="4" height="9" rx="1.5"/><rect x="10" y="7" width="4" height="14" rx="1.5"/><rect x="17" y="3" width="4" height="18" rx="1.5"/></symbol>
 <symbol id="drums" viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="9" ry="4"/><path d="M3 10v6a9 4 0 0 0 18 0v-6M7 13v6m10-6v6M12 9l8-7"/></symbol>
 <symbol id="gems" viewBox="0 0 24 24"><path d="M2 9l5-6h10l5 6-10 12zM2 9h20M12 21L8 9l4-6 4 6z"/></symbol>
@@ -410,6 +411,9 @@ function pathPosition(course,time){
 function analyzeTrack({samples,rate,guide}){
  const parts=rhythm(samples,rate);
  return guide?parts.rhythm:{...analyze(samples,rate),parts};
+}
+if(typeof self!=='undefined' && typeof document==='undefined'){
+ self.onmessage=e=>self.postMessage(analyzeTrack(e.data));
 }
 </script>
 <script>
@@ -789,11 +793,11 @@ function analyzeAsync(samples,rate,guide){
  const data={samples,rate,guide};
  if(typeof Worker==='undefined')return Promise.resolve(analyzeTrack(data));
  // En inbäddad worker håller appen körbar även direkt från filsystemet.
- const code=$('analysis').textContent+'\nonmessage=e=>postMessage(analyzeTrack(e.data));';
- const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+ const script=$('analysis');
+ const url=script.src||URL.createObjectURL(new Blob([script.textContent],{type:'text/javascript'}));
  let worker;
  try{worker=new Worker(url)}catch{return Promise.resolve(analyzeTrack(data))}
- finally{URL.revokeObjectURL(url)}
+ finally{if(!script.src)URL.revokeObjectURL(url)}
  return new Promise((resolve,reject)=>{
    job={worker,reject};
    function finish(){
@@ -822,15 +826,19 @@ function mono(buffer){
 }
 async function load(file,guide=false){
  if(!file)return;
+ if(file.size>128*1024*1024){notify('Ljudfilen får vara högst 128 MiB.');return}
  const id=++loading;
  cancelJob();
  if(!guide)stop();
  wake();closeMenus();notify(guide?'Analyserar ljudspåret …':'Lyssnar efter rytmen …',0);
  try{
    initAudio();
-   const buffer=await audio.decodeAudioData(await file.arrayBuffer());
+   const bytes=await file.arrayBuffer();
+   if(id!==loading)return;
+   const buffer=await audio.decodeAudioData(bytes);
    if(id!==loading)return;
    if(buffer.duration<.5)throw Error();
+   if(buffer.duration>900){notify('Välj en låt på högst 15 minuter.');return}
    const samples=mono(buffer);
    const result=await analyzeAsync(samples,buffer.sampleRate,guide);
    if(id!==loading)return;
@@ -931,11 +939,15 @@ for(const btn of toggles)btn.onclick=()=>{
 };
 document.addEventListener('click',e=>{if(!e.target.closest('.menu,[aria-controls]'))closeMenus()});
 function swatches(name){
- return palettes[name].slice(0,3).map(color=>'<i style="background:'+color+'"></i>').join('');
+ return palettes[name].slice(0,3).map(color=>{
+   const dot=document.createElement('i');
+   dot.style.backgroundColor=color;
+   return dot;
+ });
 }
 function choices(){
  $('styleName').textContent=types[style];$('styleIcon').setAttribute('href','#'+style);
- $('themeName').textContent=theme;$('sample').innerHTML=swatches(theme);
+ $('themeName').textContent=theme;$('sample').replaceChildren(...swatches(theme));
  for(const b of document.querySelectorAll('[data-style]'))b.setAttribute('aria-pressed',style===b.dataset.style);
  for(const b of document.querySelectorAll('[data-theme]'))b.setAttribute('aria-pressed',theme===b.dataset.theme);
  $('customBtn').setAttribute('aria-pressed',theme==='Egna');
@@ -944,12 +956,17 @@ function choices(){
 }
 for(const [id,label] of Object.entries(types)){
  const b=document.createElement('button');b.dataset.style=id;
- b.innerHTML='<svg><use href="#'+id+'"/></svg>'+label;
+ const icon=$('styleIcon').parentNode.cloneNode(true);
+ icon.firstElementChild.removeAttribute('id');
+ icon.firstElementChild.setAttribute('href','#'+id);
+ b.append(icon,label);
  b.onclick=()=>{style=id;choices();closeMenus()};$('styles').append(b);
 }
 for(const name of Object.keys(palettes).slice(0,-1)){
  const b=document.createElement('button');b.dataset.theme=name;
- b.innerHTML='<span class="swatch">'+swatches(name)+'</span>'+name;
+ const sample=document.createElement('span');
+ sample.className='swatch';sample.append(...swatches(name));
+ b.append(sample,name);
  b.onclick=()=>{theme=name;choices();closeMenus()};$('presets').append(b);
 }
 $('customBtn').onclick=()=>{theme='Egna';choices()};

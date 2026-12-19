@@ -6,7 +6,6 @@ const vm=require('node:vm');
 
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const code=html.match(/<script id="analysis">([\s\S]*?)<\/script>/)[1];
-const app=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const runtime=vm.createContext({});
 vm.runInContext(code,runtime);
 const {rhythm,buildCourse,pathPosition,analyze}=runtime;
@@ -128,10 +127,9 @@ test('isolerad analys fungerar för både huvudlåt och separat spår',()=>{
  const {data,note}=synth(24000);
  note(.2,100);note(.85,550);note(1.11,800);
  const calls=[];
- const scope=vm.createContext({postMessage:result=>calls.push(result)});
- const handler=app.match(/const code=.*?\\n(onmessage=.*?);';/)[1];
- vm.runInContext(code+'\n'+handler,scope);
- for(const guide of [false,true])scope.onmessage({data:{samples:data,rate:24000,guide}});
+ const self={postMessage:result=>calls.push(result)};
+ vm.runInNewContext(code,{self});
+ for(const guide of [false,true])self.onmessage({data:{samples:data,rate:24000,guide}});
  check(calls[0].parts.rhythm.beats,[.2,.85,1.11]);
  check(calls[1].beats,[.2,.85,1.11]);
 });

@@ -5,7 +5,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
-const code=html.match(/<script id="analysis">([\s\S]*?)<\/script>/)[1];
+const code=html.match(/<script id="analysis">([\s\S]*?)<\/script>/i)[1];
 const runtime=vm.createContext({});
 vm.runInContext(code,runtime);
 const {rhythm,buildCourse,pathPosition,analyze}=runtime;
@@ -18,12 +18,12 @@ function check(times,expected,tolerance=.03){
 function synth(rate=48000){
  const data=new Float32Array(4*rate);
  let seed=5;
- function note(time,freq,length=.16){
+ function note(time,freq,length=.16,volume=.4){
    for(let j=0;j<length*rate;j++){
      const x=j/rate;
      seed=seed*16807%2147483647;
      const sample=freq?Math.sin(2*Math.PI*freq*x):seed/1073741824-1;
-     data[Math.round(time*rate)+j]+=.4*sample*Math.exp(-4*x/length)*Math.min(1,x*500);
+     data[Math.round(time*rate)+j]+=volume*sample*Math.exp(-4*x/length)*Math.min(1,x*500);
    }
  }
  return {data,note};
@@ -132,4 +132,39 @@ test('isolerad analys fungerar för både huvudlåt och separat spår',()=>{
  for(const guide of [false,true])self.onmessage({data:{samples:data,rate:24000,guide}});
  check(calls[0].parts.rhythm.beats,[.2,.85,1.11]);
  check(calls[1].beats,[.2,.85,1.11]);
+});
+
+test('väljer melodin framför en återkommande låg ton, eko och trummor',()=>{
+ const notes=[440,494,523,622,659,587,494,440];
+ const times=notes.map((_,i)=>.1+.45*i);
+ for(const rate of [24000,44100,48000]){
+   const {data,note}=synth(rate);
+   times.forEach((t,i)=>{
+     note(t,notes[i],.42,.22);
+     note(t,196,.38,.245);
+     note(t+.22,notes[i],.32,.05);
+     note(t+.22,0,.1,.24);
+   });
+   const result=runtime.analyzeTrack({samples:data,rate});
+   assert.equal(result.preferredMode,'melody');
+   const {beats,heights}=result.parts.melody;
+   check(beats,times,.025);
+   check(heights,notes.map(hz=>Math.log2(hz/180)/3.8),.02);
+ }
+});
+
+test('enstaka toner, monotona slingor och rena trumspår behåller rytm',()=>{
+ for(const type of ['kort','monoton','trummor']){
+   const {data,note}=synth();
+   for(let i=0;i<16;i++){
+     const t=.1+.23*i;
+     note(t,80,.2);
+     note(t,0,.11,.25);
+     if(type==='kort'&&i<6)note(t,360+60*i,.22);
+     if(type==='monoton')note(t,523,.22);
+   }
+   const result=runtime.analyzeTrack({samples:data,rate:48000});
+   assert.equal(result.preferredMode,'rhythm',type);
+   assert.ok(result.parts.rhythm.beats.length>=15);
+ }
 });

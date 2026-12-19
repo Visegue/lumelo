@@ -154,7 +154,7 @@ header,.player{transition:opacity .32s}
    <option value="rhythm">Rytm · hela låten</option>
    <option value="bass">Bas · låga toner</option>
    <option value="drums">Trummor · ljusa slag</option>
-   <option value="melody">Melodi · tonanslag</option>
+   <option value="melody">Melodi · framträdande toner</option>
    <option value="pulse">Grundpuls · BPM</option>
    <option value="guide" id="guideOption" disabled>Separat ljudspår</option>
   </select>
@@ -284,7 +284,7 @@ function spectrum(size){
 }
 
 // Välj lokala toppar. Täta anslag konkurrerar om samma studs.
-function onsets(values,pitches,duration,minGap=.135){
+function onsets(values,duration,relative=.18){
  const beats=[],heights=[],strengths=[];
  let max=0;
  for(const v of values)max=Math.max(max,v);
@@ -297,15 +297,89 @@ function onsets(values,pitches,duration,minGap=.135){
    for(let j=start;j<end;j++){
      sum+=values[j];local=Math.max(local,values[j]);
    }
-   if(v<Math.max(local*.18,2.1*sum/(end-start)))continue;
+   if(v<Math.max(local*relative,2.1*sum/(end-start)))continue;
    const t=Math.min(duration,i/100);
    const strength=Math.sqrt(v/Math.max(local*.6,max*.4,v));
-   if(beats.length && t-beats.at(-1)<minGap){
+   if(beats.length && t-beats.at(-1)<.135){
      if(v<=strengths.at(-1))continue;
      beats.pop();heights.pop();strengths.pop();
    }
    beats.push(t);strengths.push(v);
-   heights.push(pitches ? clamp(Math.log2(pitches[i]/180)/3.4) : strength);
+   heights.push(strength);
+ }
+ return {beats,heights};
+}
+
+const melodyOctaves=3.8,phraseGap=1.25;
+// Interpolera mellan FFT-punkterna för en bättre uppskattning av tonhöjden.
+function peakCenter(a,b){
+ return b+.5*(a[b+1]-a[b-1])/(2*a[b]-a[b-1]-a[b+1]);
+}
+
+// Jämför samma ton i flera FFT-fönster. En smal topp som klingar kvar
+// väger tyngre än kort brus eller en överton från en lägre stämma.
+function melodyFrame(history,i,bin,noise){
+ const frame=offset=>history[(i+offset+history.length)%history.length];
+ const a=frame(0),before=frame(-2),early=frame(-4),after=frame(2),tail=frame(4);
+ const nearby=(v,b)=>Math.max(v[b-1],v[b],v[b+1]);
+ const first=Math.ceil(185/bin),end=Math.min(a.length-2,Math.ceil(2400/bin));
+ let energy=0;
+ for(let b=first;b<end;b++)energy+=a[b]*a[b];
+ const floor=Math.max(.0005,noise*.5,.27*Math.sqrt(energy));
+ const tones=[];
+ for(let b=first;b<end;b++){
+   const peak=a[b];
+   if(peak<floor||peak<a[b-1]||peak<=a[b+1])continue;
+   const prominence=peak-.7*(a[b-2]+a[b+2]);
+   const rise=peak-Math.max(nearby(before,b),.8*nearby(early,b));
+   if(prominence<=0||rise<.18*peak)continue;
+   const sustain=Math.min(nearby(after,b),nearby(tail,b));
+   if(sustain<peak*.24)continue;
+   const tone=peakCenter(a,b);
+   // Dämpa övertoner bara när en topp ligger nära rätt grundton.
+   let lower=0;
+   for(const divisor of [2,3]){
+     const target=tone/divisor,j=Math.round(target);
+     if(target*bin<155||a[j]<=a[j-1]||a[j]<=a[j+1])continue;
+     const center=peakCenter(a,j);
+     if(Math.abs(center-target)<Math.max(.22,target*.02))lower=Math.max(lower,a[j]);
+   }
+   const score=rise*prominence*Math.min(1,sustain/peak)/(peak+2*lower)*Math.min(1,tone*bin/300);
+   tones.push({score,hz:tone*bin});
+ }
+ return tones.sort((a,b)=>b.score-a.score).slice(0,3);
+}
+
+// Sök en sammanhängande stämma genom ackorden. Jämför hela frasen
+// så att ett enstaka starkt anslag inte drar iväg en oktav.
+function melodyLine(values,candidates,duration){
+ const {beats}=onsets(values,duration,.27);
+ const heights=[];
+ let previous=[];
+ for(const [index,t] of beats.entries()){
+   const newPhrase=index>0&&t-beats[index-1]>phraseGap;
+   const tones=candidates[Math.round(t*100)];
+   const strongest=tones[0].score;
+   for(const tone of tones){
+     const strength=Math.log(tone.score/strongest);
+     tone.total=-Infinity;
+     for(const prev of previous){
+       const jump=Math.abs(12*Math.log2(tone.hz/prev.hz));
+       // Små intervall får företräde framför en upprepad kompnot eller ett stort språng.
+       const cost=jump<.7 ? .22 : Math.min(1.2,Math.max(0,jump-4)*.12);
+       const total=prev.total+strength-(newPhrase?0:cost);
+       if(total>tone.total){tone.total=total;tone.from=prev}
+     }
+     if(!previous.length)tone.total=strength;
+   }
+   previous=tones;
+ }
+ if(previous.length){
+   let tone=previous.reduce((a,b)=>a.total>b.total?a:b);
+   for(let i=beats.length-1;i>=0;i--){
+     heights[i]=clamp(Math.log2(tone.hz/180)/melodyOctaves);
+     tone=tone.from;
+   }
  }
  return {beats,heights};
 }
@@ -320,39 +394,42 @@ function rhythm(samples,rate){
  const duration=samples.length/rate,count=Math.ceil(duration*100);
  const size=hz<16000?512:1024,fft=spectrum(size),bin=hz/size;
  const frames=()=>new Float32Array(count);
- const bass=frames(),drums=frames(),melody=frames(),pitch=frames(),mix=frames();
- const prev=[new Float32Array(size/2),new Float32Array(size/2)];
+ const bass=frames(),drums=frames(),melody=frames(),candidates=[],mix=frames();
+ const history=Array.from({length:9},()=>new Float32Array(size/2));
  for(let i=0;i<count;i++){
-   const a=fft(data,Math.round(i*hz/100)),old=prev[i%2];
-   let low=0,high=0,peak=0,attack=0,body=0,brightest=0;
+   const a=fft(data,Math.round(i*hz/100)),old=history[(i+history.length-2)%history.length];
+   let low=0,high=0,attack=0,body=0,brightest=0;
    for(let b=1;b<a.length-2;b++){
      const freq=b*bin;
      // Spektral förändring mot föregående 20 ms, med tolerans för vibrato.
      const rise=Math.max(0,a[b]-Math.max(old[b],old[b-1]*.8,old[b+1]*.8));
      if(freq<185)low+=rise*rise;
      if(freq>=185 && freq<2400)body+=rise*rise;
-     if(freq>=185 && freq<1900 && a[b]>=a[b-1] && a[b]>a[b+1]){
-       const tone=rise*Math.max(0,1-(a[b-2]+a[b+2])/(a[b]+1e-8));
-       if(tone>peak){peak=tone;pitch[i]=freq}
-     }
      if(freq>=2400){
        high+=rise;brightest=Math.max(brightest,rise);
      }
      attack+=rise*rise;
    }
-   old.set(a);
+   history[i%history.length].set(a);
    // Breda, snabba anslag väger tyngre än enstaka övertoner i diskanten.
    const noise=Math.max(0,high-3*brightest)/Math.sqrt(a.length);
    bass[i]=Math.sqrt(low);
-   melody[i]=Math.max(0,peak-.55*noise);
    drums[i]=noise;
+   // 40 ms efterklang och 10 ms till mitten av anslagsintervallet.
+   if(i>=5){
+     const tones=melodyFrame(history,i-4,bin,drums[i-4]);
+     if(tones.length){
+       melody[i-5]=tones[0].score;
+       candidates[i-5]=tones;
+     }
+   }
    mix[i]=Math.sqrt(attack)+noise+.35*Math.sqrt(body);
  }
  return {
-   rhythm:onsets(mix,null,duration),
-   bass:onsets(bass,null,duration),
-   drums:onsets(drums,null,duration),
-   melody:onsets(melody,pitch,duration)
+   rhythm:onsets(mix,duration),
+   bass:onsets(bass,duration),
+   drums:onsets(drums,duration),
+   melody:melodyLine(melody,candidates,duration)
  };
 }
 
@@ -408,9 +485,29 @@ function pathPosition(course,time){
  return {x,y,near:Math.abs(2*u-1),index:start.index};
 }
 
+// Välj bara melodi när flera toner bildar en följd som täcker större
+// delen av musiken. Tysta partier påverkar inte valet.
+function preferredMode({melody,rhythm}){
+ const {beats,heights}=melody;
+ if(beats.length<4||beats.length<rhythm.beats.length/3)return 'rhythm';
+ let changes=0,largeJumps=0;
+ for(let i=1;i<beats.length;i++){
+   const semitones=Math.abs(heights[i]-heights[i-1])*melodyOctaves*12;
+   if(semitones>.7)changes++;
+   if(semitones>12.5)largeJumps++;
+ }
+ if(changes<Math.max(2,beats.length*.2)||largeJumps>beats.length*.25)return 'rhythm';
+ let covered=0,index=0;
+ for(const t of rhythm.beats){
+   while(index<beats.length&&beats[index]<t-phraseGap)index++;
+   if(index<beats.length&&beats[index]<=t+phraseGap)covered++;
+ }
+ return covered>=rhythm.beats.length*.7?'melody':'rhythm';
+}
+
 function analyzeTrack({samples,rate,guide}){
  const parts=rhythm(samples,rate);
- return guide?parts.rhythm:{...analyze(samples,rate),parts};
+ return guide?parts.rhythm:{...analyze(samples,rate),parts,preferredMode:preferredMode(parts)};
 }
 if(typeof self!=='undefined' && typeof document==='undefined'){
  self.onmessage=e=>self.postMessage(analyzeTrack(e.data));
@@ -664,20 +761,26 @@ function demoSong(){
      const env=Math.min(1,x*(bass?38:200))*Math.exp(-5*x/length)*Math.min(1,(lengthSamples-j)/500);
      samples[start+j]+=gain*env*(Math.sin(p)+.21*Math.sin(p*2.002)+.085*Math.sin(p*(bass?3:4.01)));
    }
+   return start/rate;
  }
  const parts={};
  for(const name of ['rhythm','bass','drums','melody'])parts[name]={beats:[],heights:[]};
  function hit(name,t,h){parts[name].beats.push(t);parts[name].heights.push(h)}
+ function bell(t,midi,length,gain){
+   const onset=note(t,midi,length,gain);
+   hit('melody',onset,(midi-60)/40);
+ }
  const heights=beats.map((t,i)=>{
    const bar=Math.floor(i/8)%4,root=[40,36,43,38][bar];
    const lead=lines[bar][i%8]+(i>=32&&i<64?12:0);
-   note(t,lead,1.55,.235);note(t+step*.75,lead,1,.051);
-   hit('rhythm',t,i%2?.68:1);hit('melody',t,(lead-60)/40);
+   bell(t,lead,1.55,.235);
+   note(t+step*.75,lead,1,.051); // Svagt eko utan egen studs.
+   hit('rhythm',t,i%2?.68:1);
    if(i%2===0){note(t,root,1.46,.24,true);hit('bass',t,.9)}
    if(i%2)hit('drums',t,.95);
    if(i%4===2){
      const off=t+step*.5;
-     note(off,lead-5,.85,.155);hit('melody',off,(lead-65)/40);hit('rhythm',off,.62);
+     bell(off,lead-5,.85,.155);hit('rhythm',off,.62);
    }
    if(i%4===0||i%4===3){
      const off=t+step*(i%4===0?.5:.625);
@@ -719,12 +822,22 @@ function setTrack(song){
  $('seek').max=track.duration;$('end').textContent=clock(track.duration);
  $('delay').value=0;$('guideOption').disabled=true;
  $('guideName').textContent='Välj ett spår med samma starttid som låten. Bara huvudlåten hörs.';
- follow('rhythm');
+ follow(song.demo?'melody':song.preferredMode||'rhythm');
 }
 function clock(t){return Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0')}
+function audibleTime(context){
+ // Ljudklockan kan ligga före det som hunnit ut till högtalarna.
+ const stamp=context.state==='running'&&context.getOutputTimestamp?.();
+ if(stamp?.performanceTime>0){
+   const elapsed=(performance.now()-stamp.performanceTime)/1000;
+   return Math.min(context.currentTime,stamp.contextTime+Math.max(0,elapsed));
+ }
+ return context.currentTime-(context.outputLatency||0);
+}
 function position(){
  if(!playing)return paused;
- const raw=Math.max(0,audio.currentTime-started);
+ // Behåll vald position medan de första ljudbuffertarna efter spolning fylls.
+ const raw=Math.max(paused,audibleTime(audio)-started);
  return loop?raw%track.duration:Math.min(track.duration,raw);
 }
 function initAudio(){
@@ -861,7 +974,7 @@ const modes={
  rhythm:['Rytm','Följer tydliga anslag i hela ljudbilden, även mellan taktslagen.'],
  bass:['Bas','Följer låga toner och bastrumma.'],
  drums:['Trummor','Följer främst virvel, hi-hat och andra korta, ljusa slag.'],
- melody:['Melodi','Följer tydliga tonanslag. Högre toner ger högre plattformar.'],
+ melody:['Melodi','Följer en sammanhängande tonföljd. Högre toner ger högre plattformar.'],
  pulse:['Grundpuls','Följer takten. Ändra BPM för jämna intervall.'],
  guide:['Ljudspår','Följer anslagen i det separata spåret. Huvudlåten spelas som vanligt.']
 };
@@ -883,7 +996,11 @@ $('guideBtn').onclick=()=>{$('guide').value='';$('guide').click()};
 $('guide').onchange=e=>load(e.target.files[0],true);
 function updateControls(){
  const bpm=(Math.round(track.bpm*10)/10).toLocaleString('sv-SE');
- $('description').textContent=modes[track.mode][1]+' '+track.beats.length+' träffar.';
+ const description=track.demo&&track.mode==='melody'
+   ? 'Kulan följer klockmelodin i Stjärnfall, inklusive mellantonerna.'
+   : modes[track.mode][1];
+ const automatic=track.mode===track.preferredMode?'Automatiskt val. ':'';
+ $('description').textContent=automatic+description+' '+track.beats.length+' träffar.';
  $('meta').textContent=modes[track.mode][0]+' · '+bpm+' BPM';
  $('bpm').textContent=bpm+' BPM';$('light').textContent=$('glow').value+' %';
  $('offset').textContent=(+$('delay').value>0?'+':'')+$('delay').value+' ms';

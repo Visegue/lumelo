@@ -11,7 +11,7 @@ Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren uta
 ## Kom igång
 
 1. Öppna `index.html` i en modern webbläsare.
-2. Tryck på **Spela** för att prova **Stjärnfall**, den inbyggda demolåten på 108 BPM.
+2. Tryck på **Spela** för att prova **Stjärnfall** på 108 BPM. Kulan följer klockmelodin. Välj **Rytm** om du också vill se studsar på trumslagen mellan tonerna.
 3. Klicka på **Välj låt** eller dra en ljudfil till fönstret. Uppspelningen börjar när analysen är klar. Prova MP3 eller WAV först. Stöd för andra format, till exempel M4A, FLAC och Ogg, beror på webbläsarens ljudavkodare.
 4. Öppna **Tangenter** för att byta till **Trummor** eller **Kristaller**. Öppna **Neon** för att välja **Norrsken**, **Solnedgång**, **Pastell** eller fyra egna färger. Du kan byta både bana och färger under uppspelningen.
 
@@ -19,14 +19,16 @@ Använd ljudfiler på högst 128 MiB och 15 minuter. Appen läser ljudet i minne
 
 ### Välj vad kulan följer
 
+Lumelo väljer **Melodi** när en tydlig tonföljd hörs genom stora delar av låten. Annars väljs **Rytm**. Stjärnfall startar alltid i **Melodi**.
+
 Klicka på raden under låttiteln eller öppna **Inställningar → Kulan följer**. Du kan byta läge under uppspelningen.
 
 | Läge | Kulan landar på |
 | --- | --- |
-| Rytm (standard) | Tydliga anslag i hela låten, även synkoper. Längre pauser ger längre hopp. |
+| Rytm | Tydliga anslag i hela låten, även synkoper. Längre pauser ger längre hopp. |
 | Bas | Låga toner och bastrumma. |
 | Trummor | Ljusa, korta slag som virvel och hi-hat. |
-| Melodi | Tonanslag. Tonhöjden påverkar plattformarnas höjd. |
+| Melodi | Anslagen i en framträdande tonföljd. Tonhöjden påverkar plattformarnas höjd. |
 | Grundpuls | Den uppskattade pulsen eller det tempo du ställer in manuellt. |
 | Separat ljudspår | Anslag i en egen ljudfil medan huvudlåten hörs. |
 
@@ -67,12 +69,13 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 
 1. **Avkodning.** `load()` läser filen med Web Audio API och `decodeAudioData()`. Analysen använder en monosignal. Om stereokanalerna nästan tar ut varandra väljs den starkare kanalen. Uppspelningen använder originalljudet.
 2. **Rytm och instrument.** En inbäddad Web Worker kör `rhythm()`. Var tionde millisekund jämförs ett FFT-spektrum med ljudet 20 ms tidigare. Låga frekvenser, tydliga tontoppar och breda diskantanslag analyseras var för sig. `onsets()` väljer lokala toppar med minst 135 ms mellan träffarna. Om webbläsaren saknar stöd för en worker körs analysen på huvudtråden.
-3. **Grundpuls.** `analyze()` använder tre frekvensband och autokorrelation för att hitta ett tempo kring 65–185 BPM. Tiderna finjusteras mot närliggande anslag.
-4. **Resultat.** Varje läge har egna träfftider i sekunder (`beats`) och värden för höjd och ljus (`heights`). Demolåten använder händelser från sin synt i stället för att analysera ljudet.
+3. **Melodi.** `melodyFrame()` letar efter toner som klingar kvar i minst 40 ms och dämpar brus och övertoner. `melodyLine()` jämför upp till tre toner per anslag och väljer en sammanhängande följd. `preferredMode()` väger in tonväxlingar, stora språng och hur stor del av rytmen som täcks.
+4. **Grundpuls.** `analyze()` använder tre frekvensband och autokorrelation för att hitta ett tempo kring 65–185 BPM. Tiderna finjusteras mot närliggande anslag.
+5. **Resultat.** Varje läge har egna träfftider i sekunder (`beats`) och värden för höjd och ljus (`heights`). Demolåten använder händelser från sin synt i stället för att analysera ljudet.
 
 ### Från träfftider till bild
 
-- `position()` räknar ut uppspelningstiden från `AudioContext.currentTime`. `tick()` begär nästa bild med `requestAnimationFrame()`.
+- `position()` följer ljudutgångens tid via `getOutputTimestamp()`. När tidsstämpeln saknas används ljudklockan och eventuell rapporterad utgångsfördröjning. `tick()` begär nästa bild med `requestAnimationFrame()`.
 - `buildCourse()` placerar varje tangent vid `x = fart × träfftid`. Dubbelt så lång tid till nästa anslag ger dubbelt avstånd. Kulan och kameran håller samma horisontella fart oavsett tempo. Täta anslag ger smalare tangenter.
 - `pathPosition()` beräknar en kastbåge mellan två träffar. Tangenternas höjd varierar med musiken. Startens vertikala hastighet anpassas till höjdskillnaden och tiden till nästa träff. Accelerationen är konstant under varje hopp och sänks för långa hopp så att kulan stannar i bild.
 - `platform()` väljer mellan `key()`, `drum()` och `gem()`. Canvas 2D skapar djup med skuggning, gradienter och överlagrade ljuseffekter. `ribbon()` ritar ljusspåret och `sparks()` partiklarna vid en träff.
@@ -101,10 +104,10 @@ Vercel kör testerna före varje bygge och publicerar bara filerna i `dist/`. By
 
 ### Manuell kontroll efter en ändring
 
-- [ ] Starta **Stjärnfall**. Kontrollera att spelaren visar 108 BPM och jämför träffarna i **Rytm**, **Bas** och **Grundpuls**.
+- [ ] Starta **Stjärnfall**. Kontrollera att spelaren visar **Melodi · 108 BPM**. Lyssna efter den extra tonen mellan tredje och fjärde slaget och jämför med **Rytm**.
 - [ ] Växla mellan **Rytm** och **Bas**. Kontrollera att avstånden ändras medan banan rör sig med jämn fart.
 - [ ] Pausa mitt i ett hopp, spola och fortsätt. Kontrollera att kulan följer den nya positionen.
-- [ ] Läs in en egen låt med tydlig puls. Jämför träffarna i början och slutet.
+- [ ] Prova en låt med tydlig melodi och ett rent trumspår. Kontrollera automatiskt läge och jämför träffarna i början och slutet.
 - [ ] Välj en separat stämma och kontrollera att bara huvudlåten hörs.
 - [ ] Ändra tempo och förskjutning. Kontrollera att **Återställ** återger originalanalysen.
 - [ ] Prova alla tre banorna, egna färger, upprepning och helskärm i både stående och liggande format.
@@ -117,6 +120,6 @@ Följande är förslag i prioriterad ordning. De ingår ännu inte i appen.
 | --- | --- | --- |
 | 1 | Svaga trummor, långa intron och tempobyten kan ge fel puls. | Lägg till lokal tempoberäkning och knappar för halv eller dubbel takt. |
 | 2 | Hela låten avkodas i minnet. | Minska minnesbehovet och visa analysens förlopp. |
-| 3 | Ackord och övertoner kan förväxlas med melodin. | Följ sammanhängande tonföljder och jämför med isolerade stämmor. |
+| 3 | Ackord och övertoner kan förväxlas med melodin. | Jämför analysen med isolerade stämmor från fler musikstilar. |
 | 4 | Upplevelsen går bara att spela upp i webbläsaren. | Exportera bild och ljud tillsammans i stående 9:16 eller liggande 16:9. Kontrollera synken efter export. |
 | 5 | Banorna delar samma rörelsemodell och simulerar djup i 2D. | Prova räls, tunnlar och flera kulor för olika instrument. Behåll ljudklockan som gemensam tidsreferens. |

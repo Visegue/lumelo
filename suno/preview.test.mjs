@@ -261,6 +261,27 @@ test('oväntade behörigheter avvisas innan Suno-biblioteket öppnas',async t=>{
   const result=await visit('?state='+state+'&code=test',pending);
   assert.equal(revocations,1);
   assert.match(result['Set-Cookie'],/Max-Age=0$/);
-  assert.equal(result.Location,path+'?failed=scope');
+  assert.equal(result.Location,path+'?failed=scope-CREDITS');
+  const blocked=await visit('?failed=scope-CREDITS',result.cookie);
+  assert.match(blocked.body,/OAUTH-SCOPE-CREDITS/);
+  assert.match(blocked.body,/Öppna spelaren/);
+  assert.doesNotMatch(blocked.body,/Anslut Suno|privat|authorize/);
+  assert.equal(blocked.cookie,undefined);
   assert.match((await visit('?failed=scope')).body,/OAUTH-SCOPE/);
+});
+
+test('misslyckad återkallning ger ett säkert fel utan ny inloggning',async t=>{
+  const {pending,state}=await start();
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(url.endsWith('/token/')) return Response.json({
+      token_type:'Bearer',access_token:'privat',scope:['library:read','privat-värde'],
+    });
+    return new Response('privat svar',{status:502});
+  });
+  const result=await visit('?state='+state+'&code=test',pending);
+  assert.equal(result.Location,path+'?failed=scope-EXTRA-REVOKE');
+  const blocked=await visit(result.Location.slice(path.length),result.cookie);
+  assert.match(blocked.body,/Återkallningen kunde inte bekräftas/);
+  assert.match(blocked.body,/OAUTH-SCOPE-EXTRA-REVOKE/);
+  assert.doesNotMatch(blocked.body,/privat|authorize/);
 });

@@ -123,3 +123,37 @@ test('lokal session kräver rätt avsändare, engångskod och känd låt',async 
   assert.equal((await visit('/check/0',cookie,'POST')).status,403);
   assert.deepEqual(calls,['abc','revoke']);
 });
+
+test('samma begränsade behörigheter godtas som text och lista',async()=>{
+  for (const scope of ['download library:read api:v0',['api:v0','library:read','download'],['library:read']]) {
+    const grant=await exchange('test',{state:'a',api:true,verifier:'test'},
+      new URLSearchParams('state=a&code=test'),async url=>{
+        assert.ok(url.endsWith('/token/'));
+        return Response.json({token_type:'Bearer',access_token:'test',scope});
+      });
+    assert.equal(grant.apiGranted,scope.includes('api:v0'));
+    assert.equal(grant.download,scope.includes('download'));
+  }
+});
+
+test('avvisar felaktiga behörigheter och återkallar båda typerna av token',async()=>{
+  for (const [scope,code] of [
+    ['download','READ'],['','READ'],[null,'FORMAT'],[['library:read',123],'FORMAT'],
+    [['library:read','credits:spend'],'CREDITS'],['library:read library:write','WRITE'],
+    ['library:read offline_access','OFFLINE'],['library:read hemligt','EXTRA'],
+    ['library:read api:v0','API'],
+  ]) {
+    const revoked=[];
+    const send=async(url,body)=>{
+      if(url.endsWith('/token/'))return Response.json({
+        token_type:'Bearer',access_token:'test',refresh_token:'refresh',scope,
+      });
+      assert.ok(url.endsWith('/revoke_token/'));
+      revoked.push(body.get('token_type_hint'));
+      return new Response();
+    };
+    await assert.rejects(exchange('test',{state:'a',verifier:'test'},
+      new URLSearchParams('state=a&code=test'),send),{message:'OAUTH-SCOPE-'+code});
+    assert.deepEqual(revoked.sort(),['access_token','refresh_token']);
+  }
+});

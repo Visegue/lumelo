@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {readFile, writeFile} from 'node:fs/promises';
-import {begin, exchange, nonce, origin, register, revoke} from './oauth.mjs';
+import {begin, exchange, nonce, origin, register, revoke, ScopeError, scopeNotice} from './oauth.mjs';
 import {connect} from './library.mjs';
 import {page} from './page.mjs';
 
@@ -81,7 +81,8 @@ export function server(clientId, api = {exchange, connect, revoke}) {
     } catch (error) {
       // Visa aldrig autentiseringskoder, tokens eller råa serversvar.
       const status = /^HTTP \d{3}$/.test(error.message)?' ('+error.message+')':'';
-      const notice = (callback?'Kunde inte ansluta till Suno. Kontrollera inloggningen och behörigheterna.':'Kunde inte läsa från Suno. Försök igen.')+status;
+      const notice = error instanceof ScopeError ? scopeNotice(error.issue,error.revokeFailed)
+        : (callback?'Kunde inte ansluta till Suno. Kontrollera inloggningen och behörigheterna.':'Kunde inte läsa från Suno. Försök igen.')+status;
       if (session?.client) session.notice=notice;
       else save(res,{notice,expires:Date.now()+60000});
       return redirect();

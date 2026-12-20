@@ -1,5 +1,5 @@
 import {createCipheriv, createDecipheriv, randomBytes, createHash} from 'node:crypto';
-import {begin, exchange, nonce, revoke} from './oauth.mjs';
+import {begin, exchange, nonce, revoke, ScopeError, scopeNotice} from './oauth.mjs';
 import {connect, failureCode} from './library.mjs';
 import {page} from './page.mjs';
 
@@ -130,18 +130,21 @@ export async function preview(req, res, env = process.env) {
     } catch (error) {
       cookie.write();
       if (grant) await revoke(clientId,grant.token).catch(()=>{});
-      const failure = error.message === 'OAUTH-SCOPE' ? 'scope' : '1';
-      return redirect(path+'?failed='+failure+(session.api?'&mode=api':''));
+      if (error instanceof ScopeError) {
+        const suffix = error.revokeFailed ? '-REVOKE' : '';
+        return redirect(path+'?failed=scope-'+error.issue+suffix);
+      }
+      return redirect(path+'?failed=1'+(session.api?'&mode=api':''));
     }
   }
   if (!session?.grant) {
     if (!get) return redirect();
+    const issue = /^scope(?:-([A-Z]+)(-REVOKE)?)?$/.exec(params.get('failed'));
+    if (issue) return html({blocked:true},scopeNotice(issue[1],!!issue[2]));
     const api = !!apiClient && params.get('mode') === 'api';
     const {state,verifier,url} = begin(api ? apiClient : settings.clientId,callback,api);
     cookie.write({state,verifier,api,expires:Date.now()+600000});
-    const notice = params.get('failed') === 'scope'
-      ? 'Lumelo avbröt anslutningen eftersom behörigheterna inte stämde. Kontrollera åtkomsten hos Suno. Felkod OAUTH-SCOPE.'
-      : params.has('failed') ? 'Kunde inte ansluta till Suno. Försök igen.' : '';
+    const notice = params.has('failed') ? 'Kunde inte ansluta till Suno. Försök igen.' : '';
     return html(null,notice,url,api);
   }
   const action = get ? '' : params.get('action');

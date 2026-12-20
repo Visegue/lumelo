@@ -53,7 +53,12 @@ export function page(session, notice = '', preview) {
   @media(max-width:470px){li{align-items:flex-start;flex-direction:column}}
   </style><main><header><div><b>●</b>Lumelo</div><span>${preview?'Förhandsvisning':'Lokalt test'} · Suno</span></header>
   <section>${notice?`<aside role="alert">${escape(notice)}</aside>`:''}
-  ${(session?.client || session?.failed)?library(session):`
+  ${session?.blocked?`
+    <h1>Anslutningen stoppades</h1>
+    <p>Lumelo har inte läst några låtar. Du kan använda en MP3-fil som du redan har på enheten. Öppna spelaren och tryck på <strong>Välj låt</strong>.</p>
+    <a href="/">Öppna spelaren</a>
+    <small>Du kan dela felkoden utan att dela inloggningsuppgifter.</small>
+  `:(session?.client || session?.failed)?library(session):`
   <svg aria-hidden="true" viewBox="0 0 520 126" fill="none">
    <defs>
     <linearGradient id="light"><stop stop-color="#6350ab"/><stop offset=".46" stop-color="#ef8ef2"/><stop offset="1" stop-color="#4ee6f1"/></linearGradient>

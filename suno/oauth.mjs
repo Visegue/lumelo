@@ -43,6 +43,56 @@ export function begin(clientId, callback = redirect, api = false) {
   return {state, verifier, url: url.href};
 }
 
+// Enbart lokala koder får följa med till felsidan. Visa aldrig råa svar.
+const scopeIssues = new Map([
+  ['FORMAT','Suno skickade behörigheter i ett format som Lumelo inte kan läsa.'],
+  ['READ','Behörigheten att läsa låtlistan saknas.'],
+  ['CREDITS','Suno angav rätt att spendera krediter.'],
+  ['WRITE','Suno angav rätt att ändra biblioteket.'],
+  ['OFFLINE','Suno angav rätt till fortsatt åtkomst efter sessionen.'],
+  ['API','Suno angav API-åtkomst utöver det du valt.'],
+  ['SEARCH','Suno angav rätt att söka i biblioteket utöver det du valt.'],
+  ['PROFILE','Suno angav rätt att läsa din profil.'],
+  ['EXTRA','Suno angav fler behörigheter än Lumelo begärde.'],
+]);
+
+export class ScopeError extends Error {
+  constructor(issue, revokeFailed) {
+    super('OAUTH-SCOPE-'+issue);
+    this.issue = issue;
+    this.revokeFailed = revokeFailed;
+  }
+}
+
+export function scopeNotice(issue, revokeFailed) {
+  const known = scopeIssues.has(issue);
+  const reason = known ? scopeIssues.get(issue) : 'Behörigheterna stämde inte med begäran.';
+  const code = known ? 'OAUTH-SCOPE-'+issue : 'OAUTH-SCOPE';
+  const warning = revokeFailed ? ' Återkallningen kunde inte bekräftas. Kontrollera åtkomsten hos Suno.' : '';
+  return reason+warning+' Felkod '+code+(revokeFailed?'-REVOKE':'')+'.';
+}
+
+function readScopes(value, allowed) {
+  // OAuth tillåter utelämnat scope när det är identiskt med begäran.
+  if (value === undefined) return allowed;
+  if (typeof value === 'string') return value.trim() ? value.trim().split(/\s+/) : [];
+  if (Array.isArray(value) && value.every(s => typeof s === 'string' && s && !/\s/.test(s))) return value;
+  return null;
+}
+
+function scopeProblem(scopes, allowed) {
+  if (!scopes) return 'FORMAT';
+  const extra = scopes.filter(s => !allowed.includes(s));
+  if (extra.includes('credits:spend')) return 'CREDITS';
+  if (extra.includes('library:write')) return 'WRITE';
+  if (extra.includes('offline_access')) return 'OFFLINE';
+  if (extra.includes('api:v0')) return 'API';
+  if (extra.includes('library:search')) return 'SEARCH';
+  if (extra.includes('profile:read')) return 'PROFILE';
+  if (extra.length) return 'EXTRA';
+  if (!scopes.includes('library:read')) return 'READ';
+}
+
 const form = {'Content-Type': 'application/x-www-form-urlencoded'};
 export async function exchange(clientId, pending, params, send = post, callback = redirect) {
   const code = params.get('code');
@@ -59,20 +109,24 @@ export async function exchange(clientId, pending, params, send = post, callback 
     throw new Error('Ogiltig token');
   }
   const allowed = scope(pending.api).split(' ');
-  const scopes = grant.scope === undefined ? allowed :
-    typeof grant.scope === 'string' ? grant.scope.trim().split(/\s+/) : [];
-  if (!scopes.includes('library:read') || scopes.some(value => !allowed.includes(value))) {
-    await revoke(clientId,grant.access_token,send).catch(()=>{});
-    throw new Error('OAUTH-SCOPE');
+  const scopes = readScopes(grant.scope,allowed);
+  const issue = scopeProblem(scopes,allowed);
+  if (issue) {
+    const attempts = [revoke(clientId,grant.access_token,send)];
+    if (typeof grant.refresh_token === 'string' && grant.refresh_token) {
+      attempts.push(revoke(clientId,grant.refresh_token,send,'refresh_token'));
+    }
+    const results = await Promise.allSettled(attempts);
+    throw new ScopeError(issue,results.some(r => r.status === 'rejected'));
   }
   return {token: grant.access_token.trim(), apiGranted: grant.scope == null ? undefined : scopes.includes('api:v0'),
     download: scopes.includes('download'),
     expires: Date.now() + Math.min(900, Number(grant.expires_in) || 900) * 1000};
 }
 
-export async function revoke(clientId, token, send = post) {
+export async function revoke(clientId, token, send = post, hint = 'access_token') {
   const res = await send(issuer + '/revoke_token/', new URLSearchParams({
-    client_id: clientId, token, token_type_hint: 'access_token',
+    client_id: clientId, token, token_type_hint: hint,
   }), form);
   await res.body?.cancel();
 }

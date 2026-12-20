@@ -25,6 +25,8 @@ Vid `INIT-HTTP-401` kan du välja **Prova API-åtkomst**. Det kopplar från den 
 
 Vid fel i förhandsvisningen kan du dela felkoden utan låttitlar eller inloggningsuppgifter. `INIT` och `READY` gäller anslutningen, `LIST` låtlistan, `TOOLS` verktygen och `MP3` själva kontrollen.
 
+`OAUTH-SCOPE` stoppar anslutningen före biblioteket. `READ` betyder saknad läsrätt och `FORMAT` ett oläsbart svar. Exempel på extra rättigheter är `CREDITS` och `WRITE`. Vid `REVOKE` kunde återkallningen inte bekräftas. Kontrollera då kopplingen hos Suno.
+
 ## Avgränsning
 
 - Första lokala starten registrerar en publik OAuth-klient hos Suno. Bara klientens id sparas i den ignorerade filen `.env.suno-local`. Ett befintligt id kan anges via `SUNO_CLIENT_ID`. Returadressen är `http://127.0.0.1:8174/callback`.

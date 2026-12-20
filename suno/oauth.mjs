@@ -19,10 +19,10 @@ export async function post(url, body, headers = {}) {
   return res;
 }
 
-// Publik klient med loopback-adress och PKCE. Inga klienthemligheter på disk.
-export async function register(send = post) {
+// Publik klient med PKCE. Inga klienthemligheter på disk.
+export async function register(send = post, callback = redirect) {
   const res = await send(issuer + '/register/', JSON.stringify({
-    client_name: 'Lumelo Local', redirect_uris: [redirect],
+    client_name: callback === redirect ? 'Lumelo Local' : 'Lumelo Preview', redirect_uris: [callback],
     grant_types: ['authorization_code'], response_types: ['code'],
     token_endpoint_auth_method: 'none', scope,
   }));
@@ -31,11 +31,11 @@ export async function register(send = post) {
   return info.client_id;
 }
 
-export function begin(clientId) {
+export function begin(clientId, callback = redirect) {
   const state = nonce(), verifier = nonce();
   const url = new URL(issuer + '/authorize/');
   url.search = new URLSearchParams({
-    response_type: 'code', client_id: clientId, redirect_uri: redirect, state, scope, resource,
+    response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope, resource,
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
   });
@@ -43,7 +43,7 @@ export function begin(clientId) {
 }
 
 const form = {'Content-Type': 'application/x-www-form-urlencoded'};
-export async function exchange(clientId, pending, params, send = post) {
+export async function exchange(clientId, pending, params, send = post, callback = redirect) {
   const code = params.get('code');
   if (!pending || params.get('state') !== pending.state || !code ||
       params.has('error') || (params.has('iss') && params.get('iss') !== issuer)) {
@@ -51,7 +51,7 @@ export async function exchange(clientId, pending, params, send = post) {
   }
   const res = await send(issuer + '/token/', new URLSearchParams({
     grant_type: 'authorization_code', client_id: clientId, code, resource,
-    redirect_uri: redirect, code_verifier: pending.verifier,
+    redirect_uri: callback, code_verifier: pending.verifier,
   }), form);
   const grant = await res.json();
   if (!grant.access_token || grant.token_type?.toLowerCase() !== 'bearer') {

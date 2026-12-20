@@ -7,3 +7,12 @@
 !/tests
 /tests/*
 !/tests/*.test.cjs
+!/api
+/api/*
+!/api/suno.js
+!/suno
+/suno/*
+!/suno/oauth.mjs
+!/suno/library.mjs
+!/suno/page.mjs
+!/suno/preview.mjs

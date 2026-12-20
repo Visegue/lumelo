@@ -83,7 +83,7 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 
 ## Suno
 
-[Prova Suno lokalt](suno/README.md) för att testa inloggning, låtlista och MP3-behörighet.
+[Prova Suno lokalt eller i Vercel Preview](suno/README.md) för att testa inloggning, låtlista och MP3-behörighet.
 
 ## Utveckling och testning
 
@@ -104,7 +104,7 @@ node --test tests/*.test.cjs
 node scripts/build.mjs
 ```
 
-Vercel kör testerna före varje bygge och publicerar bara filerna i `dist/`. Bygget delar upp HTML, CSS och JavaScript så att webbplatsen kan blockera inline-skript. Se [bidragsguiden](CONTRIBUTING.md) och [säkerhetspolicyn](SECURITY.md).
+Vercel kör ljudtesterna före varje bygge och publicerar den statiska spelaren från `dist/`. Bygget delar upp HTML, CSS och JavaScript så att webbplatsen kan blockera inline-skript. Se [bidragsguiden](CONTRIBUTING.md) och [säkerhetspolicyn](SECURITY.md).
 
 ### Manuell kontroll efter en ändring
 

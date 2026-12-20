@@ -33,7 +33,10 @@ test('bygget publicerar bara appens filer och skyddar lokal konfiguration',t=>{
 });
 
 test('Vercel blockerar externa skript, nätverksanrop och inramning',()=>{
-  const headers=config.headers.find(entry=>entry.source==='/(.*)').headers;
+  const {source,headers}=config.headers.find(entry=>entry.source==='/((?!api/suno$).*)');
+  const applies=new RegExp('^'+source+'$');
+  for(const path of ['/','/index.html','/app.js','/api/sunother']) assert.match(path,applies);
+  assert.doesNotMatch('/api/suno',applies);
   const policy=headers.find(h=>h.key==='Content-Security-Policy').value.split('; ');
   for(const rule of ["default-src 'none'","connect-src 'none'","frame-ancestors 'none'",
                      "worker-src 'self'","script-src 'self'","style-src 'self'"]){

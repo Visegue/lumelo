@@ -12,10 +12,16 @@ Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren uta
 
 1. Öppna `index.html` i en modern webbläsare.
 2. Tryck på **Spela** för att prova **Stjärnfall** på 108 BPM. Kulan följer klockmelodin. Välj **Rytm** om du också vill se studsar på trumslagen mellan tonerna.
-3. Klicka på **Välj låt** eller dra en ljudfil till fönstret. Uppspelningen börjar när analysen är klar. Prova MP3 eller WAV först. Stöd för andra format, till exempel M4A, FLAC och Ogg, beror på webbläsarens ljudavkodare.
+3. Klicka på **Välj låt** eller dra en ljudfil eller MIDI-fil till fönstret. Uppspelningen börjar när analysen är klar. Prova MP3, WAV eller MIDI. Stöd för andra format, till exempel M4A, FLAC och Ogg, beror på webbläsarens ljudavkodare.
 4. Öppna **Tangenter** för att byta till **Trummor** eller **Kristaller**. Öppna **Neon** för att välja **Norrsken**, **Solnedgång**, **Pastell** eller fyra egna färger. Du kan byta både bana och färger under uppspelningen.
 
 Använd ljudfiler på högst 128 MiB och 15 minuter. Appen läser ljudet i minnet på enheten. Den skickar inte låten till någon server. Om webbläsaren tillåter lokal lagring sparas vald bana, tema och egna färger i `localStorage` under nyckeln `lumelo.1`. När du öppnar appen igen behöver du välja ljudfilen på nytt.
+
+### MIDI
+
+Välj en `.mid`- eller `.midi`-fil i format 0 eller 1 med tidsindelning i pulser per fjärdedelsnot. En enkel lokal synt spelar tonerna och trummorna på kanal 10. Synten återger inte filens instrumentval. Kulan följer noternas starttider och grundpulsen följer tempobyten. Anslag inom 25 ms från det första anslaget ger en gemensam studs.
+
+Under **Inställningar → Kulan följer → MIDI** kan du välja en kanal i format 0 eller ett spår i format 1. Hela låten hörs. För att höra en inspelning i stället, öppna inspelningen först och välj sedan MIDI-filen under **Välj separat ljudspår**. Då styr alla MIDI-anslag kulan utan att synten hörs.
 
 ### Välj vad kulan följer
 

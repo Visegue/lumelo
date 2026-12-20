@@ -140,8 +140,8 @@ header,.player{transition:opacity .32s}
   <button aria-controls="themes" aria-expanded="false" title="Välj färgtema"><span class="swatch" id="sample"></span><span id="themeName">Neon</span><svg class="chev"><use href="#down"/></svg></button>
  </div>
  <div class="actions flex">
-  <input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" hidden>
-  <button id="choose" class="primary"><svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 14v4q0 3 3 3h10q3 0 3-3v-4"/></svg>Välj låt</button>
+  <input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.mid,.midi" hidden>
+  <button id="choose" class="primary" title="Välj en ljudfil eller MIDI-fil"><svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 14v4q0 3 3 3h10q3 0 3-3v-4"/></svg>Välj låt</button>
   <button class="icon glass" aria-label="Inställningar" title="Inställningar" aria-controls="settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button>
   <button class="icon glass" id="full" aria-label="Helskärm" title="Helskärm (F)"><svg><use href="#expand"/></svg></button>
  </div>
@@ -157,9 +157,10 @@ header,.player{transition:opacity .32s}
    <option value="melody">Melodi · framträdande toner</option>
    <option value="pulse">Grundpuls · BPM</option>
    <option value="guide" id="guideOption" disabled>Separat ljudspår</option>
+   <optgroup id="midiParts" label="MIDI" hidden></optgroup>
   </select>
   <small id="description"></small>
-  <input id="guide" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" hidden>
+  <input id="guide" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.mid,.midi" hidden>
   <button id="guideBtn">Välj separat ljudspår</button>
   <small id="guideName">Använd till exempel ett trumspår med samma starttid som låten. Bara huvudlåten hörs.</small>
   <div id="tempoBox" hidden>
@@ -505,12 +506,195 @@ function preferredMode({melody,rhythm}){
  return covered>=rhythm.beats.length*.7?'melody':'rhythm';
 }
 
-function analyzeTrack({samples,rate,guide}){
+// Standard MIDI File 0/1. Läs först alla spår så att tempobyten gäller hela låten.
+function readMidi(bytes){
+ const data=new DataView(bytes),events=[],names=[];
+ let pos=0,limit=data.byteLength;
+ function skip(n){
+   if(pos+n>limit)throw Error();
+   pos+=n;
+   return pos-n;
+ }
+ const byte=()=>data.getUint8(skip(1)),word=()=>data.getUint16(skip(2)),long=()=>data.getUint32(skip(4));
+ function variable(){
+   let value=0;
+   for(let i=0;i<4;i++){
+     const b=byte();
+     value=value*128+(b&127);
+     if(b<128)return value;
+   }
+   throw Error();
+ }
+ if(long()!==0x4d546864)throw Error(); // MThd
+ const header=long(),format=word(),tracks=word(),division=word();
+ if(header<6||!tracks||(!format&&tracks!==1)||!division)throw Error();
+ if(format>1||division&0x8000)throw Error('Välj MIDI-format 0 eller 1 med tidsindelning i pulser per fjärdedelsnot.');
+ skip(header-6);
+ let count=0,endTick=0;
+ for(let track=0;track<tracks;track++){
+   if(long()!==0x4d54726b)throw Error(); // MTrk
+   const size=long();
+   limit=pos+size;
+   if(limit>data.byteLength)throw Error();
+   let tick=0,status=0;
+   while(pos<limit){
+     if(++count>300000)throw Error('MIDI-filen innehåller för många händelser.');
+     tick+=variable();
+     // Vid upprepad kanalstatus får statusbyten utelämnas.
+     if(data.getUint8(pos)>=128)status=byte();
+     if(!status)throw Error();
+     if(status===255){
+       const type=byte(),length=variable(),start=skip(length);
+       if(type===0x2f)break;
+       if(type===0x51){
+         if(length!==3)throw Error();
+         const tempo=data.getUint16(start)*256+data.getUint8(start+2);
+         if(!tempo)throw Error();
+         events.push({tick,tempo});
+       }
+       if(type===3&&length){
+         names[track]=new TextDecoder().decode(new Uint8Array(bytes,start,Math.min(length,80))).trim();
+       }
+       status=0;
+     }else if(status===240||status===247){
+       skip(variable());status=0;
+     }else{
+       const type=status>>4,channel=status&15;
+       if(type>14)throw Error();
+       const key=byte(),value=type===12||type===13?0:byte();
+       if(key>127||value>127)throw Error();
+       if(type===8||type===9||type===11&&key===64){
+         events.push({tick,track,channel,type,key,value});
+       }
+     }
+   }
+   endTick=Math.max(endTick,tick);
+   pos=limit;limit=data.byteLength;
+ }
+ events.sort((a,b)=>a.tick-b.tick);
+ return {events,endTick,division,names,format};
+}
+
+function midiSong(bytes,guide){
+ const {events,endTick,division,names,format}=readMidi(bytes);
+ const notes=[],beats=[],active=new Map(),pedals=Array.from({length:16},()=>new Set());
+ const held=new Set();
+ let time=0,tick=0,tempo=500000,bpm=120,variableTempo=false,nextBeat=0;
+ function advance(to){
+   const seconds=tempo/1e6/division;
+   const end=time+(to-tick)*seconds;
+   if(end>900)throw Error('Välj en låt på högst 15 minuter.');
+   while(nextBeat<to){
+     if(beats.length>=20000)throw Error('MIDI-filens tempo är för högt.');
+     beats.push(time+(nextBeat-tick)*seconds);
+     nextBeat+=division;
+   }
+   time=end;tick=to;
+ }
+ for(const event of events){
+   advance(event.tick);
+   if(event.tempo){
+     if(!tick)bpm=60e6/event.tempo;
+     else if(tempo!==event.tempo)variableTempo=true;
+     tempo=event.tempo;
+     continue;
+   }
+   const {channel,key,type,value,track}=event;
+   if(type===11){
+     if(value>=64)held.add(channel);
+     else{
+       held.delete(channel);
+       for(const note of pedals[channel])note.end=time;
+       pedals[channel].clear();
+     }
+     continue;
+   }
+   const id=channel*128+key,prev=active.get(id);
+   if(prev){
+     if(held.has(channel))pedals[channel].add(prev);
+     else prev.end=time;
+     active.delete(id);
+   }
+   if(type===9&&value){
+     const note={time,key,channel,track,level:value/127};
+     active.set(id,note);notes.push(note);
+   }
+ }
+ advance(endTick);
+ if(!notes.length)throw Error('MIDI-filen innehåller inga toner.');
+ const part=()=>({beats:[],heights:[]});
+ const parts={rhythm:part(),melody:part(),bass:part(),drums:part()};
+ // Ett ackord ger en studs. Behåll högsta tonen i melodin och starkaste anslaget i rytmen.
+ function hit(target,t,h){
+   const i=target.beats.length-1;
+   if(i>=0&&t-target.beats[i]<.025)target.heights[i]=Math.max(h,target.heights[i]);
+   else{target.beats.push(t);target.heights.push(h)}
+ }
+ for(const {time,key,channel,track,level} of notes){
+   hit(parts.rhythm,time,level);
+   if(guide)continue;
+   const drum=channel===9,pitch=clamp((key-42)/(12*melodyOctaves));
+   if(drum)hit(parts.drums,time,level);
+   else hit(parts.melody,time,pitch);
+   if(drum?key===35||key===36:key<54)hit(parts.bass,time,level);
+   const index=format?track:channel,id='midi'+index;
+   const label=format?'Spår '+(index+1)+(names[track]?' · '+names[track]:''):'Kanal '+(index+1);
+   parts[id]??={...part(),label};
+   hit(parts[id],time,drum?level:pitch);
+ }
+ if(guide)return parts.rhythm;
+ if(!beats.length)beats.push(0);
+ const rate=24000,duration=Math.min(900,Math.max(time,notes.at(-1).time+.12));
+ const samples=synthMidi(notes,duration,rate);
+ return {midi:true,rate,samples,duration:samples.length/rate,parts,preferredMode:preferredMode(parts),
+   bpm,variableTempo,beats,heights:beats.map((_,i)=>i%4?.55:1)};
+}
+
+// Rendera lokalt till samma typ av ljudbuffert som demolåten för spolning och upprepning.
+function synthMidi(notes,duration,rate){
+ const samples=new Float32Array(Math.ceil(duration*rate));
+ let work=0,seed=1;
+ for(const {time,end,key,level,channel} of notes){
+   const drum=channel===9,kick=drum&&(key===35||key===36);
+   const length=drum?(kick?.32:key===42||key===44?.09:.22):Math.max(.025,(end??duration)-time)+.09;
+   const start=Math.round(time*rate),n=Math.min(samples.length-start,Math.ceil(length*rate));
+   work+=n;
+   if(work>rate*900*16)throw Error('MIDI-filen innehåller för många samtidiga toner.');
+   const hz=440*2**((key-69)/12),phase=tau*hz/rate;
+   const harmonic=hz<rate/6?.18:0;
+   for(let j=0;j<n;j++){
+     const x=j/rate;
+     let value;
+     if(kick)value=1.4*Math.sin(tau*(52*x+2.6*(1-Math.exp(-45*x))))*Math.exp(-18*x);
+     else if(drum){
+       seed=seed*16807%2147483647;
+       value=(seed/1073741824-1)*Math.exp(-5*x/length);
+     }else{
+       const p=phase*j,env=Math.min(1,x*250)*(.28+.72*Math.exp(-3*x))*Math.min(1,(length-x)/.09);
+       value=env*(Math.sin(p)+harmonic*(Math.sin(2*p)+.5*Math.sin(3*p)));
+     }
+     samples[start+j]+=level*value*Math.min(1,(n-j)/240);
+   }
+ }
+ let peak=1;
+ for(let i=0;i<samples.length;i++)peak=Math.max(peak,Math.abs(samples[i]));
+ for(let i=0;i<samples.length;i++)samples[i]*=.8/peak;
+ return samples;
+}
+
+function analyzeTrack({samples,rate,guide,midi}){
+ if(midi){
+   try{return midiSong(midi,guide)}
+   catch(error){return {error:error.message||'Kunde inte läsa MIDI-filen. Kontrollera att den är i format 0 eller 1.'}}
+ }
  const parts=rhythm(samples,rate);
  return guide?parts.rhythm:{...analyze(samples,rate),parts,preferredMode:preferredMode(parts)};
 }
 if(typeof self!=='undefined' && typeof document==='undefined'){
- self.onmessage=e=>self.postMessage(analyzeTrack(e.data));
+ self.onmessage=e=>{
+   const result=analyzeTrack(e.data);
+   self.postMessage(result,result.samples?[result.samples.buffer]:[]);
+ };
 }
 </script>
 <script>
@@ -821,7 +1005,14 @@ function setTrack(song){
  $('backDemo').hidden=!!track.demo;
  $('seek').max=track.duration;$('end').textContent=clock(track.duration);
  $('delay').value=0;$('guideOption').disabled=true;
- $('guideName').textContent='Välj ett spår med samma starttid som låten. Bara huvudlåten hörs.';
+ $('guideName').textContent='Välj ljud eller MIDI med samma starttid som låten. Bara huvudlåten hörs.';
+ const group=$('midiParts');
+ group.textContent='';group.hidden=!song.midi;
+ if(song.midi){
+   for(const [id,part] of Object.entries(song.parts)){
+     if(part.label)group.append(new Option(part.label,id));
+   }
+ }
  follow(song.demo?'melody':song.preferredMode||'rhythm');
 }
 function clock(t){return Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0')}
@@ -902,8 +1093,7 @@ function cancelJob(){
  if(!job)return;
  job.worker.terminate();job.reject(new Error('Avbruten analys'));job=null;
 }
-function analyzeAsync(samples,rate,guide){
- const data={samples,rate,guide};
+function analyzeAsync(data){
  if(typeof Worker==='undefined')return Promise.resolve(analyzeTrack(data));
  // En inbäddad worker håller appen körbar även direkt från filsystemet.
  const script=$('analysis');
@@ -940,21 +1130,30 @@ function mono(buffer){
 async function load(file,guide=false){
  if(!file)return;
  if(file.size>128*1024*1024){notify('Ljudfilen får vara högst 128 MiB.');return}
+ let midi=/\.midi?$/i.test(file.name)||/^audio\/(x-)?midi$/i.test(file.type);
  const id=++loading;
  cancelJob();
  if(!guide)stop();
- wake();closeMenus();notify(guide?'Analyserar ljudspåret …':'Lyssnar efter rytmen …',0);
+ wake();closeMenus();notify(midi?'Läser MIDI-filen …':guide?'Analyserar ljudspåret …':'Lyssnar efter rytmen …',0);
  try{
    initAudio();
    const bytes=await file.arrayBuffer();
    if(id!==loading)return;
-   const buffer=await audio.decodeAudioData(bytes);
+   midi||=bytes.byteLength>=4&&new DataView(bytes).getUint32(0)===0x4d546864;
+   let result;
+   if(midi){
+     result=await analyzeAsync({midi:bytes,guide});
+   }else{
+     const buffer=await audio.decodeAudioData(bytes);
+     if(id!==loading)return;
+     if(buffer.duration<.5)throw Error();
+     if(buffer.duration>900){notify('Välj en låt på högst 15 minuter.');return}
+     const samples=mono(buffer);
+     result=await analyzeAsync({samples,rate:buffer.sampleRate,guide});
+     if(!guide)Object.assign(result,{buffer,samples,duration:buffer.duration});
+   }
    if(id!==loading)return;
-   if(buffer.duration<.5)throw Error();
-   if(buffer.duration>900){notify('Välj en låt på högst 15 minuter.');return}
-   const samples=mono(buffer);
-   const result=await analyzeAsync(samples,buffer.sampleRate,guide);
-   if(id!==loading)return;
+   if(result.error){notify(result.error);return}
    $('message').hidden=true;
    if(guide){
      const count=result.beats.filter(t=>t<track.duration).length;
@@ -965,10 +1164,10 @@ async function load(file,guide=false){
      follow('guide');notify('Kulan följer nu '+file.name);
    }else{
      if(!result.parts.rhythm.beats.length){notify('Hittade inga tydliga anslag i låten. Prova en annan fil.');return}
-     setTrack({...result,buffer,samples,duration:buffer.duration,name:file.name.replace(/\.[^.]+$/,'')||file.name});
+     setTrack({...result,name:file.name.replace(/\.[^.]+$/,'')||file.name});
      start();
    }
- }catch(e){if(id===loading)notify('Kunde inte analysera ljudet. Prova en MP3- eller WAV-fil.')}
+ }catch(e){if(id===loading)notify(midi?'Kunde inte läsa MIDI-filen.':'Kunde inte analysera ljudet. Prova MP3, WAV eller MIDI.')}
 }
 const modes={
  rhythm:['Rytm','Följer tydliga anslag i hela ljudbilden, även mellan taktslagen.'],
@@ -986,9 +1185,9 @@ function follow(mode){
  }
  track.mode=mode;track.bpm=track.original.bpm;
  track.beats=part.beats;track.heights=part.heights;
- track.course=buildCourse(track.beats,track.heights,mode,track.demo&&mode==='rhythm');
+ track.course=buildCourse(track.beats,track.heights,part.label?'melody':mode,track.demo&&mode==='rhythm');
  $('follow').value=mode;$('tempoBox').hidden=mode!=='pulse';
- $('tempo').value=track.bpm;
+ $('tempo').value=track.bpm;track.manualTempo=false;
  updateControls();draw();
 }
 $('follow').onchange=e=>follow(e.target.value);
@@ -996,17 +1195,22 @@ $('guideBtn').onclick=()=>{$('guide').value='';$('guide').click()};
 $('guide').onchange=e=>load(e.target.files[0],true);
 function updateControls(){
  const bpm=(Math.round(track.bpm*10)/10).toLocaleString('sv-SE');
- const description=track.demo&&track.mode==='melody'
+ const label=track.parts[track.mode]?.label;
+ const description=label?'Kulan följer noterna i valt MIDI-spår. Hela låten hörs.'
+   : track.midi&&track.mode==='melody'?'Kulan följer den högsta tonen vid varje anslag, utom trummor.'
+   : track.midi&&track.mode==='drums'?'Kulan följer trummorna på MIDI-kanal 10.'
+   : track.demo&&track.mode==='melody'
    ? 'Kulan följer klockmelodin i Stjärnfall, inklusive mellantonerna.'
    : modes[track.mode][1];
  const automatic=track.mode===track.preferredMode?'Automatiskt val. ':'';
  $('description').textContent=automatic+description+' '+track.beats.length+' träffar.';
- $('meta').textContent=modes[track.mode][0]+' · '+bpm+' BPM';
- $('bpm').textContent=bpm+' BPM';$('light').textContent=$('glow').value+' %';
+ const tempoLabel=track.variableTempo&&!track.manualTempo?'varierande tempo':bpm+' BPM';
+ $('meta').textContent=(label||modes[track.mode][0])+' · '+tempoLabel;
+ $('bpm').textContent=(track.variableTempo&&!track.manualTempo?'Start · ':'')+bpm+' BPM';$('light').textContent=$('glow').value+' %';
  $('offset').textContent=(+$('delay').value>0?'+':'')+$('delay').value+' ms';
 }
 function tempo(){
- track.bpm=+$('tempo').value;
+ track.bpm=+$('tempo').value;track.manualTempo=true;
  const first=track.original.beats[0],step=60/track.bpm;
  track.beats=Array.from({length:Math.max(1,Math.ceil((track.duration-first)/step))},(_,i)=>first+i*step);
  track.course=buildCourse(track.beats,track.heights,track.mode);

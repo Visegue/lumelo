@@ -115,7 +115,7 @@ export async function preview(req, res, env = process.env) {
     cookie.write();
     return redirect();
   }
-  const html = (data,notice,url,api=false) => end(200,page(data,notice,{nonce:style,url,api}),'text/html');
+  const html = (data,notice,login) => end(200,page(data,notice,{nonce:style,...login}),'text/html');
   if (get && ['code','state','error'].some(field => params.has(field))) {
     res.setHeader('Referrer-Policy','no-referrer');
     if (!session?.verifier || params.getAll('state').length !== 1 ||
@@ -125,7 +125,7 @@ export async function preview(req, res, env = process.env) {
     let grant;
     try {
       grant = await exchange(clientId,session,params,undefined,callback);
-      cookie.write({grant,api:session.api,expires:grant.expires});
+      cookie.write({grant,api:session.api,libraryOnly:session.libraryOnly,expires:grant.expires});
       return redirect();
     } catch (error) {
       if (error instanceof ScopeError) {
@@ -136,7 +136,7 @@ export async function preview(req, res, env = process.env) {
       }
       cookie.write();
       if (grant) await revoke(clientId,grant.token).catch(()=>{});
-      return redirect(path+'?failed=1'+(session.api?'&mode=api':''));
+      return redirect(path+'?failed=1'+(session.libraryOnly?'&mode=library':session.api?'&mode=api':''));
     }
   }
   if (!session?.grant) {
@@ -149,21 +149,27 @@ export async function preview(req, res, env = process.env) {
     if (/^scope(?:-[A-Z]+(?:-REVOKE)?)?$/.test(params.get('failed'))) {
       return html({blocked:true},'Behörighetskontrollen stoppade anslutningen. Detaljerna har tagits bort.');
     }
-    const api = !!apiClient && params.get('mode') === 'api';
-    const {state,verifier,url} = begin(api ? apiClient : settings.clientId,callback,api);
-    cookie.write({state,verifier,api,expires:Date.now()+600000});
+    const libraryOnly = params.get('mode') === 'library';
+    if (libraryOnly && !apiClient) return end(503,'Lästestet är inte konfigurerat.');
+    const api = libraryOnly || (!!apiClient && params.get('mode') === 'api');
+    const {url,...pending} = begin(api ? apiClient : settings.clientId,callback,api,libraryOnly);
+    cookie.write({...pending,expires:Date.now()+600000});
     const notice = params.has('failed') ? 'Kunde inte ansluta till Suno. Försök igen.' : '';
-    return html(null,notice,url,api);
+    return html(null,notice,{url,api,libraryOnly});
   }
   const action = get ? '' : params.get('action');
+  if (get && params.get('mode') === 'library' && !session.libraryOnly) {
+    return end(409,'En annan Suno-session är aktiv. Öppna /api/suno och koppla från innan du testar låtlistan.');
+  }
   const switchToApi = action === 'api' && apiClient && !session.api;
   if (action === 'logout' || switchToApi) {
     cookie.write();
     try { await revoke(clientId,session.grant.token); }
     catch { return end(502,'Utloggad här. Kontrollera åtkomsten i Suno.'); }
-    return redirect(switchToApi ? path+'?mode=api' : path);
+    return redirect(switchToApi ? path+'?mode=api' : session.libraryOnly ? path+'?mode=library' : path);
   }
   if (!get && !['first','next','check'].includes(action)) return end(400);
+  if (action === 'check' && !session.grant.download) return end(403);
   if (action === 'first') {
     cookie.write({...session,cursor:undefined});
     return redirect();

@@ -4,7 +4,7 @@ function button(path, title, secondary = false) {
   return `<form method="post" action="${path}"><button class="${secondary?'secondary':''}">${title}</button></form>`;
 }
 
-function scopeComparison({requested,reported,extra=[],hidden}) {
+function scopeComparison({requested,reported,extra=[],hidden,format}) {
   const list = names => names.map(name => `<code>${escape(name)}</code>`).join(' ');
   const unexpected = [...reported.filter(name => !requested.includes(name)),...extra];
   const masked = hidden > 1 ? hidden+' dolda värden' : 'Okänt värde dolt';
@@ -13,7 +13,7 @@ function scopeComparison({requested,reported,extra=[],hidden}) {
     <div><strong>Suno rapporterade</strong>${list(reported.filter(name => requested.includes(name))) || 'Inga av de begärda'}</div>
     ${unexpected.length || hidden ? `<div class="extra"><strong>Utöver begäran</strong>
       ${list(unexpected)}
-      ${hidden ? `<em>${masked}</em>` : ''}</div>` : ''}
+      ${hidden ? `<em>${masked}${format ? ' · '+escape(format) : ''}</em>` : ''}</div>` : ''}
   </div>`;
 }
 
@@ -90,10 +90,14 @@ export function page(session, notice = '', preview) {
    <use href="#pads" filter="url(#blur)"/><circle cx="182" cy="17" r="15" fill="url(#glass)" stroke="#ffedff"/>
   </svg>
   <h1>Hitta dina låtar i Suno</h1>
+  ${preview?.libraryOnly?`
+  <p>Lumelo ber bara om API-åtkomst (api:v0) och läsrätt till låtlistan (library:read). Avbryt om Suno ber om fler behörigheter.</p>
+  <a href="${escape(preview.url)}" rel="noreferrer">Visa låtlistan →</a>
+  <small>Testet läser låttitlar. Det hämtar inga ljudfiler och använder inga nedladdningskrediter. Sessionen stängs efter högst 15 minuter.</small>`:`
   <p>Logga in hos Suno för att se dina låtar och kontrollera vilka som är tillgängliga som MP3.</p>
   ${preview?.api?'<p>Det här testet begär även API-åtkomst (api:v0). Kontrollera behörigheterna hos Suno innan du godkänner. Avbryt om Suno ber om rätt att spendera krediter eller ändra biblioteket.</p>':''}
   ${preview?`<a href="${escape(preview.url)}" rel="noreferrer">${preview.api?'Anslut med API-åtkomst':'Anslut Suno'} →</a>`:button('/connect','Anslut Suno →')}
-  <small>Lumelo begär åtkomst till bibliotek och nedladdning. Testet hämtar inga ljudfiler och godkänner inga kredituttag. Sessionen stängs efter högst 15 minuter.</small>
+  <small>Lumelo begär åtkomst till bibliotek och nedladdning. Testet hämtar inga ljudfiler och godkänner inga kredituttag. Sessionen stängs efter högst 15 minuter.</small>`}
   <small>Du kommer tillbaka till ${preview?'Lumelos förhandsvisning':'127.0.0.1:8174 på den här datorn'}.</small>`}
   </section></main></html>`;
 }

@@ -4,7 +4,7 @@ export const origin = 'http://127.0.0.1:8174';
 export const resource = 'https://api.suno.com/mcp';
 const issuer = 'https://studio-api-prod.suno.com/api/v2/external/oauth';
 const redirect = origin + '/callback';
-const scope = api => api ? 'api:v0 library:read download' : 'library:read download';
+const scope = (api, libraryOnly) => (api ? 'api:v0 ' : '') + 'library:read' + (libraryOnly ? '' : ' download');
 export const nonce = () => randomBytes(32).toString('base64url');
 
 export async function post(url, body, headers = {}) {
@@ -32,15 +32,15 @@ export async function register(send = post, callback = redirect, api = false) {
   return info.client_id;
 }
 
-export function begin(clientId, callback = redirect, api = false) {
+export function begin(clientId, callback = redirect, api = false, libraryOnly = false) {
   const state = nonce(), verifier = nonce();
   const url = new URL(issuer + '/authorize/');
   url.search = new URLSearchParams({
-    response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope: scope(api), resource,
+    response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope: scope(api,libraryOnly), resource,
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
   }).toString().replaceAll('+','%20');
-  return {state, verifier, url: url.href};
+  return {state, verifier, api, libraryOnly, url: url.href};
 }
 
 // Enbart lokala koder får följa med till felsidan. Visa aldrig råa svar.
@@ -51,6 +51,7 @@ const scopeIssues = new Map([
   ['WRITE','Suno angav rätt att ändra biblioteket.'],
   ['OFFLINE','Suno angav rätt till fortsatt åtkomst efter sessionen.'],
   ['API','Suno angav API-åtkomst utöver det du valt.'],
+  ['DOWNLOAD','Suno angav rätt att ladda ned musik trots att Lumelo bara bad om API-åtkomst och biblioteksläsning.'],
   ['SEARCH','Suno angav rätt att söka i biblioteket utöver det du valt.'],
   ['PROFILE','Suno angav rätt att läsa din profil.'],
   ['PLUS','Svaret innehöll behörigheter sammanfogade med plustecken.'],
@@ -84,21 +85,34 @@ function extraLabel(name) {
     ? part : '…').join('');
 }
 
+// Bara en fast beskrivning av formatet får lämna servern för dolda värden.
+function hiddenFormat(name) {
+  if (name === resource || name === resource+'/') return 'Sunos MCP-adress';
+  if (/^https?:\/\//i.test(name)) return 'Annan webbadress';
+  if (publicNames.includes(name.toLowerCase())) return 'Avvikande stora och små bokstäver';
+  if (/%[0-9a-f]{2}/i.test(name)) return 'Procentkodat värde';
+  if (/^[a-z]+$/i.test(name)) return 'Enskilt ord';
+  if (/^[a-z]+([:._-][a-z]+)+$/i.test(name)) return 'Sammansatt namn';
+  if (/^[^a-z0-9]+$/i.test(name)) return 'Enbart specialtecken';
+  return 'Annat format';
+}
+
 function scopeDetails(allowed, scopes, secrets) {
   const reported = publicNames.filter(name => scopes.includes(name));
   const extra = [];
-  let hidden = 0;
+  let hidden = 0, format;
   for (const name of new Set(scopes)) {
     if (publicNames.includes(name)) continue;
     const label = extraLabel(name);
     if (!label || extra.length >= 6 ||
         secrets.some(value => typeof value === 'string' && value.trim() === name)) {
       hidden++;
+      if (hidden === 1) format = hiddenFormat(name);
     } else {
       extra.push(label);
     }
   }
-  return {requested:allowed,reported,extra,hidden};
+  return {requested:allowed,reported,extra,hidden,format:hidden === 1 ? format : undefined};
 }
 
 export class ScopeError extends Error {
@@ -133,6 +147,7 @@ function scopeProblem(scopes, allowed) {
   if (extra.includes('library:write')) return 'WRITE';
   if (extra.includes('offline_access')) return 'OFFLINE';
   if (extra.includes('api:v0')) return 'API';
+  if (extra.includes('download')) return 'DOWNLOAD';
   if (extra.includes('library:search')) return 'SEARCH';
   if (extra.includes('profile:read')) return 'PROFILE';
   // Tolka aldrig ett okänt OAuth-värde som flera tillåtna rättigheter.
@@ -159,7 +174,7 @@ export async function exchange(clientId, pending, params, send = post, callback 
   if (typeof grant.access_token !== 'string' || !grant.access_token.trim() || grant.token_type?.toLowerCase() !== 'bearer') {
     throw new Error('Ogiltig token');
   }
-  const allowed = scope(pending.api).split(' ');
+  const allowed = scope(pending.api,pending.libraryOnly).split(' ');
   const scopes = readScopes(grant.scope,allowed);
   const issue = scopeProblem(scopes,allowed);
   if (issue) {

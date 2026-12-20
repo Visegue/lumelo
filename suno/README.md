@@ -23,6 +23,10 @@ Skriptet verifierar gren och commit, registrerar returadressen hos Suno och spar
 
 Vid `INIT-HTTP-401` kan du välja **Prova API-åtkomst**. Det kopplar från den gamla sessionen. Det frivilliga testet på `/api/suno?mode=api` begär även `api:v0` med en separat klient. Det kräver en engångsregistrering med `node suno/setup-preview.mjs <grendomän> --api-test` och ett nytt bygge. Klientens id sparas i `SUNO_PREVIEW_API_CLIENT_ID` på samma gren.
 
+För att testa enbart låtlistan finns `/api/suno?mode=library`. Det använder samma API-klient men begär bara `api:v0` och `library:read`. Extra åtkomst, även `download`, stoppar anslutningen. MP3-kontrollen är avstängd.
+
+Vercels feedbackverktyg är avstängt för förhandsvisningen på `feat/suno` med `VERCEL_PREVIEW_FEEDBACK_ENABLED=0`. Felsidan tillåter inga skript.
+
 Vid fel i förhandsvisningen kan du dela felkoden utan låttitlar eller inloggningsuppgifter. `INIT` och `READY` gäller anslutningen, `LIST` låtlistan, `TOOLS` verktygen och `MP3` själva kontrollen.
 
 `OAUTH-SCOPE` stoppar anslutningen före biblioteket. `READ` betyder saknad läsrätt och `FORMAT` ett oläsbart svar. Exempel på extra rättigheter är `CREDITS` och `WRITE`. Vid `REVOKE` kunde återkallningen inte bekräftas. Kontrollera då kopplingen hos Suno.

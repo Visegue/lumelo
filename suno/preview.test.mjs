@@ -219,6 +219,7 @@ test('INIT-HTTP-401 ger ett val att testa API-åtkomst, utan automatisk omstart'
   assert.match(login.body,/api:v0/);
   const linked=await open('?code=two&state='+link.searchParams.get('state'),login.cookie);
   assert.deepEqual(clients,['example','api-test']);
+  assert.equal((await open('?mode=library',linked.cookie)).status,409);
   assert.match((await open('',linked.cookie)).body,/Min låt/);
   rejectApi=true;
   const again=await open('',linked.cookie);
@@ -346,4 +347,60 @@ test('API-testet markerar extra namn men döljer känsliga och okända värden',
   assert.match(blocked.body,/5 dolda värden/);
   assert.doesNotMatch(blocked.body,/privat|music:read|user:read|profile:access|Anslut Suno/);
   assert.match(blocked['Set-Cookie'],/Max-Age=0$/);
+});
+
+test('lästestet använder API-klienten utan download även när scope utelämnas',async t=>{
+  const open=(query='',cookie='')=>visit(query,cookie,'GET',{},{SUNO_PREVIEW_API_CLIENT_ID:'api-test'});
+  assert.equal((await visit('?mode=library')).status,503);
+  const login=await open('?mode=library');
+  assert.match(login.body,/Visa låtlistan/);
+  const link=new URL(login.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+  assert.equal(link.searchParams.get('scope'),'api:v0 library:read');
+  assert.equal(link.searchParams.get('client_id'),'api-test');
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    if(url.endsWith('/token/')) {
+      assert.equal(body.get('client_id'),'api-test');
+      return Response.json({token_type:'Bearer',access_token:'test'});
+    }
+    const {id,method,params}=JSON.parse(body);
+    calls.push(params.name || method);
+    if(method==='initialize') return Response.json({id,result:{protocolVersion:'2025-11-25'}});
+    if(!id) return new Response(null,{status:202});
+    return Response.json({id,result:{structuredContent:{items:[{id:'one',title:'Min låt'}]}}});
+  });
+  const result=await open('?code=one&state='+link.searchParams.get('state'),login.cookie);
+  const list=await open('',result.cookie);
+  assert.match(list.body,/Min låt/);
+  assert.doesNotMatch(list.body,/Kontrollera MP3/);
+  const check=await visit('?action=check',result.cookie,'POST',{},{SUNO_PREVIEW_API_CLIENT_ID:'api-test'});
+  assert.equal(check.status,403);
+  assert.deepEqual(calls,['initialize','notifications/initialized','library-list']);
+});
+
+test('lästestet avvisar extra åtkomst även om returadressen byter läge',async t=>{
+  const open=(query='',cookie='')=>visit(query,cookie,'GET',{},{SUNO_PREVIEW_API_CLIENT_ID:'api-test'});
+  let extra,revoked=0;
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(url.endsWith('/token/')) return Response.json({
+      token_type:'Bearer',access_token:'test',scope:'api:v0 library:read '+extra,
+    });
+    assert.ok(url.endsWith('/revoke_token/'));
+    revoked++;
+    return new Response();
+  });
+  for (const [value,message] of [['download',/OAUTH-SCOPE-DOWNLOAD/],
+      [resource,/Sunos MCP-adress/],['https://example.org/privat',/Annan webbadress/],
+      ['hemligt',/Enskilt ord/]]) {
+    extra=value;
+    const login=await open('?mode=library');
+    const link=new URL(login.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+    const result=await open('?mode=api&code=one&state='+link.searchParams.get('state'),login.cookie);
+    assert.equal(result.Location,path+'?failed=scope');
+    const blocked=await open('?failed=scope',result.cookie);
+    assert.match(blocked.body,message);
+    assert.doesNotMatch(blocked.body,/example.org|privat|hemligt|https:\/\/api\.suno\.com/);
+    assert.match(blocked['Content-Security-Policy'],/default-src 'none'/);
+  }
+  assert.equal(revoked,4);
 });

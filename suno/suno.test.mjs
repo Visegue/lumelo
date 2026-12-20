@@ -157,3 +157,15 @@ test('avvisar felaktiga behörigheter och återkallar båda typerna av token',as
     assert.deepEqual(revoked.sort(),['access_token','refresh_token']);
   }
 });
+
+test('behörigheter separeras med %20 och feltolkade avgränsare godtas aldrig',async()=>{
+  const flow=begin('test',undefined,true);
+  assert.match(flow.url,/scope=api%3Av0%20library%3Aread%20download/);
+  for(const [value,code] of [['+','PLUS'],[',','COMMA'],['%20','ENCODED']]){
+    const scope=['api:v0','library:read','download'].join(value);
+    const send=async url=>url.endsWith('/token/')
+      ? Response.json({token_type:'Bearer',access_token:'test',scope}):new Response();
+    await assert.rejects(exchange('test',{state:'a',api:true,verifier:'test'},
+      new URLSearchParams('state=a&code=test'),send),{message:'OAUTH-SCOPE-'+code});
+  }
+});

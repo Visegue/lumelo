@@ -128,19 +128,27 @@ export async function preview(req, res, env = process.env) {
       cookie.write({grant,api:session.api,expires:grant.expires});
       return redirect();
     } catch (error) {
+      if (error instanceof ScopeError) {
+        // Ersätt inloggningsförsöket med en kortlivad felrapport utan token.
+        const {issue,revokeFailed,details} = error;
+        cookie.write({failure:{issue,revokeFailed,details},expires:Date.now()+60000});
+        return redirect(path+'?failed=scope');
+      }
       cookie.write();
       if (grant) await revoke(clientId,grant.token).catch(()=>{});
-      if (error instanceof ScopeError) {
-        const suffix = error.revokeFailed ? '-REVOKE' : '';
-        return redirect(path+'?failed=scope-'+error.issue+suffix);
-      }
       return redirect(path+'?failed=1'+(session.api?'&mode=api':''));
     }
   }
   if (!session?.grant) {
     if (!get) return redirect();
-    const issue = /^scope(?:-([A-Z]+)(-REVOKE)?)?$/.exec(params.get('failed'));
-    if (issue) return html({blocked:true},scopeNotice(issue[1],!!issue[2]));
+    if (session?.failure) {
+      const {issue,revokeFailed,details} = session.failure;
+      cookie.write();
+      return html({blocked:true,details},scopeNotice(issue,revokeFailed));
+    }
+    if (/^scope(?:-[A-Z]+(?:-REVOKE)?)?$/.test(params.get('failed'))) {
+      return html({blocked:true},'Behörighetskontrollen stoppade anslutningen. Detaljerna har tagits bort.');
+    }
     const api = !!apiClient && params.get('mode') === 'api';
     const {state,verifier,url} = begin(api ? apiClient : settings.clientId,callback,api);
     cookie.write({state,verifier,api,expires:Date.now()+600000});

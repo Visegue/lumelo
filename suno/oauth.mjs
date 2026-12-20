@@ -39,7 +39,7 @@ export function begin(clientId, callback = redirect, api = false) {
     response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope: scope(api), resource,
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-  });
+  }).toString().replaceAll('+','%20');
   return {state, verifier, url: url.href};
 }
 
@@ -53,13 +53,31 @@ const scopeIssues = new Map([
   ['API','Suno angav API-åtkomst utöver det du valt.'],
   ['SEARCH','Suno angav rätt att söka i biblioteket utöver det du valt.'],
   ['PROFILE','Suno angav rätt att läsa din profil.'],
-  ['EXTRA','Suno angav fler behörigheter än Lumelo begärde.'],
+  ['PLUS','Svaret innehöll behörigheter sammanfogade med plustecken.'],
+  ['COMMA','Svaret innehöll behörigheter sammanfogade med kommatecken.'],
+  ['ENCODED','Svaret innehöll URL-kodade behörigheter.'],
+  ['EXTRA','Suno skickade ett värde utanför de begärda behörigheterna.'],
 ]);
 
+// Sunos publicerade OAuth-namn är endast för visning. De ger ingen åtkomst.
+const publicNames = [
+  'api:v0','library:read','download','credits:spend','library:search','library:write',
+  'offline_access','profile:read','read_profile','generate_music','read_music',
+  'noodles:read','noodles:write','profile:write','create:read','create:search',
+  'create:generate','create:upload','create:playback','catalog:read','catalog:sync',
+  'catalog:link','studio:write','telemetry:write','session:create',
+];
+
+function scopeDetails(allowed, scopes) {
+  const reported = publicNames.filter(name => scopes.includes(name));
+  return {requested:allowed,reported,hidden:scopes.some(name => !publicNames.includes(name))};
+}
+
 export class ScopeError extends Error {
-  constructor(issue, revokeFailed) {
+  constructor(issue, revokeFailed, details) {
     super('OAUTH-SCOPE-'+issue);
     this.issue = issue;
+    this.details = details;
     this.revokeFailed = revokeFailed;
   }
 }
@@ -89,6 +107,11 @@ function scopeProblem(scopes, allowed) {
   if (extra.includes('api:v0')) return 'API';
   if (extra.includes('library:search')) return 'SEARCH';
   if (extra.includes('profile:read')) return 'PROFILE';
+  // Tolka aldrig ett okänt OAuth-värde som flera tillåtna rättigheter.
+  for (const [separator,code] of [['+','PLUS'],[',','COMMA'],['%20','ENCODED']]) {
+    if (extra.some(name => name.includes(separator) &&
+        name.split(separator).every(part => publicNames.includes(part)))) return code;
+  }
   if (extra.length) return 'EXTRA';
   if (!scopes.includes('library:read')) return 'READ';
 }
@@ -117,7 +140,8 @@ export async function exchange(clientId, pending, params, send = post, callback 
       attempts.push(revoke(clientId,grant.refresh_token,send,'refresh_token'));
     }
     const results = await Promise.allSettled(attempts);
-    throw new ScopeError(issue,results.some(r => r.status === 'rejected'));
+    const details = scopes ? scopeDetails(allowed,scopes) : undefined;
+    throw new ScopeError(issue,results.some(r => r.status === 'rejected'),details);
   }
   return {token: grant.access_token.trim(), apiGranted: grant.scope == null ? undefined : scopes.includes('api:v0'),
     download: scopes.includes('download'),

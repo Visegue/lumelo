@@ -27,6 +27,8 @@ Vid fel i förhandsvisningen kan du dela felkoden utan låttitlar eller inloggni
 
 `OAUTH-SCOPE` stoppar anslutningen före biblioteket. `READ` betyder saknad läsrätt och `FORMAT` ett oläsbart svar. Exempel på extra rättigheter är `CREDITS` och `WRITE`. Vid `REVOKE` kunde återkallningen inte bekräftas. Kontrollera då kopplingen hos Suno.
 
+Vid stopp visas begärda och rapporterade behörigheter en gång. Endast kända namn visas. Felrapporten innehåller inga inloggningsuppgifter och tas bort vid visning eller efter 60 sekunder. `EXTRA` kan också betyda ett okänt format. Tvetydiga avgränsare godtas aldrig som behörigheter.
+
 ## Avgränsning
 
 - Första lokala starten registrerar en publik OAuth-klient hos Suno. Bara klientens id sparas i den ignorerade filen `.env.suno-local`. Ett befintligt id kan anges via `SUNO_CLIENT_ID`. Returadressen är `http://127.0.0.1:8174/callback`.

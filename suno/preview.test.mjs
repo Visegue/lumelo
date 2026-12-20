@@ -260,14 +260,14 @@ test('oväntade behörigheter avvisas innan Suno-biblioteket öppnas',async t=>{
   });
   const result=await visit('?state='+state+'&code=test',pending);
   assert.equal(revocations,1);
-  assert.match(result['Set-Cookie'],/Max-Age=0$/);
-  assert.equal(result.Location,path+'?failed=scope-CREDITS');
-  const blocked=await visit('?failed=scope-CREDITS',result.cookie);
+  assert.match(result['Set-Cookie'],/Max-Age=60$/);
+  assert.equal(result.Location,path+'?failed=scope');
+  const blocked=await visit('?failed=scope',result.cookie);
   assert.match(blocked.body,/OAUTH-SCOPE-CREDITS/);
   assert.match(blocked.body,/Öppna spelaren/);
   assert.doesNotMatch(blocked.body,/Anslut Suno|privat|authorize/);
-  assert.equal(blocked.cookie,undefined);
-  assert.match((await visit('?failed=scope')).body,/OAUTH-SCOPE/);
+  assert.match(blocked['Set-Cookie'],/Max-Age=0$/);
+  assert.match((await visit('?failed=scope')).body,/Detaljerna har tagits bort/);
 });
 
 test('misslyckad återkallning ger ett säkert fel utan ny inloggning',async t=>{
@@ -279,9 +279,42 @@ test('misslyckad återkallning ger ett säkert fel utan ny inloggning',async t=>
     return new Response('privat svar',{status:502});
   });
   const result=await visit('?state='+state+'&code=test',pending);
-  assert.equal(result.Location,path+'?failed=scope-EXTRA-REVOKE');
+  assert.equal(result.Location,path+'?failed=scope');
   const blocked=await visit(result.Location.slice(path.length),result.cookie);
   assert.match(blocked.body,/Återkallningen kunde inte bekräftas/);
   assert.match(blocked.body,/OAUTH-SCOPE-EXTRA-REVOKE/);
   assert.doesNotMatch(blocked.body,/privat|authorize/);
+});
+
+test('förhandsvisningen visar skillnaden mellan begärda och rapporterade rättigheter utan rådata',async t=>{
+  const settings={SUNO_PREVIEW_API_CLIENT_ID:'api-test'};
+  const open=(query='',cookie='')=>visit(query,cookie,'GET',{},settings);
+  const scope='download api:v0 library:read read_music create:upload privat-värde';
+  let revoked=0;
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(url.endsWith('/token/')) return Response.json({
+      token_type:'Bearer',access_token:'privat-token',scope,
+    });
+    assert.ok(url.endsWith('/revoke_token/'));
+    revoked++;
+    return new Response();
+  });
+  const login=await open('?mode=api');
+  const link=new URL(login.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+  assert.equal(link.searchParams.get('scope'),'api:v0 library:read download');
+  const result=await open('?code=one&state='+link.searchParams.get('state'),login.cookie);
+  assert.equal(revoked,1);
+  assert.equal(result.status,303);
+  assert.doesNotMatch(result.Location+result.cookie,/read_music|create:upload|privat/);
+  const blocked=await open(result.Location.slice(path.length),result.cookie);
+  assert.match(blocked.body,/OAUTH-SCOPE-EXTRA/);
+  assert.match(blocked.body,/Lumelo begärde/);
+  assert.match(blocked.body,/Suno rapporterade/);
+  assert.match(blocked.body,/read_music/);
+  assert.match(blocked.body,/create:upload/);
+  assert.match(blocked.body,/okänt värde dolt/i);
+  assert.doesNotMatch(blocked.body,/privat|authorize/);
+  assert.match(blocked['Set-Cookie'],/Max-Age=0$/);
+  const expired=await open(result.Location.slice(path.length),blocked.cookie);
+  assert.doesNotMatch(expired.body,/read_music|create:upload/);
 });

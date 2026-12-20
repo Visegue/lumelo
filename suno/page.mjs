@@ -4,6 +4,18 @@ function button(path, title, secondary = false) {
   return `<form method="post" action="${path}"><button class="${secondary?'secondary':''}">${title}</button></form>`;
 }
 
+function scopeComparison({requested,reported,hidden}) {
+  const list = (names,hide=false) => {
+    const labels = names.map(name => `<code>${escape(name)}</code>`);
+    if (hide) labels.push('<em>Okänt värde dolt</em>');
+    return labels.join(' ') || 'Inga';
+  };
+  return `<div class="scopes">
+    <div><strong>Lumelo begärde</strong>${list(requested)}</div>
+    <div><strong>Suno rapporterade</strong>${list(reported,hidden)}</div>
+  </div>`;
+}
+
 function library(session) {
   const action = session.action ?? button;
   if (session.failed) {
@@ -49,12 +61,18 @@ export function page(session, notice = '', preview) {
   ol{padding:0}li{padding:16px 0;border-top:1px solid #ffffff19;overflow-wrap:anywhere}
   li small{margin-top:5px;color:#75efde}footer{margin-top:26px;flex-wrap:wrap}
   aside{background:#43233b;color:#ffdbec;padding:15px;margin-bottom:20px;border-radius:12px}
+  .scopes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:16px;margin:20px 0}
+  .scopes strong{display:block;margin-bottom:6px}
+  .scopes code,.scopes em{display:inline-block;font-size:14px;color:#99f5ea;background:#182c38;padding:3px 7px;border-radius:6px;margin:3px 0}
+  .scopes em{color:#ffdbec;background:#43233b}
+  aside{overflow-wrap:anywhere}
   svg{display:block;width:100%;margin-bottom:24px}
   @media(max-width:470px){li{align-items:flex-start;flex-direction:column}}
   </style><main><header><div><b>●</b>Lumelo</div><span>${preview?'Förhandsvisning':'Lokalt test'} · Suno</span></header>
   <section>${notice?`<aside role="alert">${escape(notice)}</aside>`:''}
   ${session?.blocked?`
     <h1>Anslutningen stoppades</h1>
+    ${session.details?scopeComparison(session.details):''}
     <p>Lumelo har inte läst några låtar. Du kan använda en MP3-fil som du redan har på enheten. Öppna spelaren och tryck på <strong>Välj låt</strong>.</p>
     <a href="/">Öppna spelaren</a>
     <small>Du kan dela felkoden utan att dela inloggningsuppgifter.</small>

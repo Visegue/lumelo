@@ -6,6 +6,12 @@ function button(path, title, secondary = false) {
 
 function library(session) {
   const action = session.action ?? button;
+  if (session.failed) {
+    return `<h1>Ditt Suno-bibliotek</h1>
+      <footer><a href="/api/suno">Försök igen</a>
+      ${session.page?action('/first','Första sidan',true):''}
+      ${action('/logout','Koppla från',true)}</footer>`;
+  }
   const {songs, next, client} = session;
   const rows = songs.map(({title,status},index) => `<li>
     <div><strong>${escape(title)}</strong>${status?`<small>${escape(status)}</small>`:''}</div>
@@ -46,7 +52,7 @@ export function page(session, notice = '', preview) {
   @media(max-width:470px){li{align-items:flex-start;flex-direction:column}}
   </style><main><header><div><b>●</b>Lumelo</div><span>${preview?'Förhandsvisning':'Lokalt test'} · Suno</span></header>
   <section>${notice?`<aside role="alert">${escape(notice)}</aside>`:''}
-  ${session?.client?library(session):`
+  ${(session?.client || session?.failed)?library(session):`
   <svg aria-hidden="true" viewBox="0 0 520 126" fill="none">
    <defs>
     <linearGradient id="light"><stop stop-color="#6350ab"/><stop offset=".46" stop-color="#ef8ef2"/><stop offset="1" stop-color="#4ee6f1"/></linearGradient>

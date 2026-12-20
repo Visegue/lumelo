@@ -1,6 +1,6 @@
 import {createCipheriv, createDecipheriv, randomBytes, createHash} from 'node:crypto';
 import {begin, exchange, nonce, revoke} from './oauth.mjs';
-import {connect} from './library.mjs';
+import {connect, failureCode} from './library.mjs';
 import {page} from './page.mjs';
 
 const path = '/api/suno';
@@ -54,6 +54,17 @@ function actionFor(songs) {
     return '<form method="post" action="'+path+'?action='+action+query+'"><button class="'+
       (secondary?'secondary':'')+'">'+label+'</button></form>';
   };
+}
+
+function problem(error, mp3 = false) {
+  const code = failureCode(error);
+  let message = mp3 ? 'Kunde inte kontrollera MP3.' : 'Kunde inte läsa ditt Suno-bibliotek.';
+  if (code.endsWith('HTTP-401')) message += ' Koppla från och anslut igen.';
+  else if (code.endsWith('HTTP-403') || code.endsWith('-ACCESS')) message += ' Suno nekade åtkomst.';
+  else if (code.endsWith('-PLAN')) message += ' Suno kräver en annan plan.';
+  else if (code.endsWith('HTTP-429')) message += ' Vänta en stund och försök igen.';
+  else if (code === 'TOOLS-UNAVAILABLE') message += ' Suno erbjuder ingen säker kontroll.';
+  return message+' Felkod '+code+'.';
 }
 
 export async function preview(req, res, env = process.env) {
@@ -134,13 +145,15 @@ export async function preview(req, res, env = process.env) {
       cookie.write({...session,cursor:next});
       return redirect();
     }
+    let notice;
     if (action === 'check') {
       const song = songs.find(item => ref(item) === params.get('ref'));
       if (!client.canCheck || !song) return end(409,'Låten kan inte kontrolleras. Läs in biblioteket igen.');
-      song.status = await client.check(song.id);
+      try { song.status = await client.check(song.id); }
+      catch (error) { notice = problem(error,true); }
     }
-    return html({client,songs,next,page:!!session.cursor,action:actionFor(songs)});
-  } catch {
-    return html({client:{},songs:[],action:actionFor([])},'Suno svarade inte som väntat. Försök igen eller koppla från.');
+    return html({client,songs,next,page:!!session.cursor,action:actionFor(songs)},notice);
+  } catch (error) {
+    return html({failed:true,page:!!session.cursor,action:actionFor([])},problem(error));
   }
 }

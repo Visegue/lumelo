@@ -132,3 +132,47 @@ test('registrerar bara verifierad grendomän och sparar inställningar på feat/
   assert.equal(data.type,'sensitive');
   assert.equal(JSON.parse(data.value).host,host);
 });
+
+test('låtar visas före MP3-kontroll och finns kvar om verktygslistan fallerar',async t=>{
+  const {pending,state}=await start();
+  let tools=0,mode='songs';
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    if(url.endsWith('/token/')) return Response.json({access_token:'privat',token_type:'Bearer'});
+    const {id,method,params}=JSON.parse(body);
+    if(!id) return new Response(null,{status:202});
+    const result=data=>Response.json({id,result:data});
+    if(method==='initialize') return result({protocolVersion:'2025-11-25'});
+    if(method==='tools/list') {
+      tools++;
+      return new Response('hemligt svar',{status:503});
+    }
+    assert.equal(params.name,'library-list');
+    if(mode==='denied') return new Response('hemligt svar',{status:403});
+    if(mode==='invalid') return result({structuredContent:{items:[{title:'hemligt svar'}]}});
+    if(mode==='empty') return result({structuredContent:{items:[]}});
+    return result({content:[
+      {type:'text',text:'Information från Suno'},
+      {type:'text',text:JSON.stringify({items:[{id:'one',title:'Min låt'}]})},
+    ]});
+  });
+  const {cookie}=await visit('?state='+state+'&code=test',pending);
+  const list=await visit('',cookie);
+  assert.match(list.body,/Min låt/);
+  assert.equal(tools,0);
+  const query=list.body.match(/action="\/api\/suno(\?action=check[^"]+)"/)[1].replace('&amp;','&');
+  const check=await visit(query,cookie,'POST');
+  assert.equal(tools,1);
+  assert.match(check.body,/Min låt/);
+  assert.match(check.body,/TOOLS-HTTP-503/);
+  assert.doesNotMatch(check.body,/hemligt svar|Inga låtar/);
+  for(const [kind,code] of [['denied',/LIST-HTTP-403/],['invalid',/LIST-FORMAT/]]) {
+    mode=kind;
+    const failed=await visit('',cookie);
+    assert.match(failed.body,code);
+    assert.match(failed.body,/Försök igen/);
+    assert.match(failed.body,/Koppla från/);
+    assert.doesNotMatch(failed.body,/hemligt svar|Inga låtar|fortfarande läsa|Anslut Suno/);
+  }
+  mode='empty';
+  assert.match((await visit('',cookie)).body,/Inga låtar/);
+});

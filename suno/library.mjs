@@ -22,65 +22,113 @@ async function reply(response, id) {
   throw new Error('Inget MCP-svar');
 }
 
+// Bara fasta felkoder får visas. Sunos svar kan innehålla privata uppgifter.
+class SunoError extends Error {
+  constructor(stage, reason) {
+    super(stage+'-'+reason);
+  }
+}
+
+export function failureCode(error) {
+  return error instanceof SunoError ? error.message : 'UNEXPECTED';
+}
+
+function payload(result, stage) {
+  const values = [result.structuredContent];
+  for (const block of result.content ?? []) {
+    if (block?.type !== 'text' || typeof block.text !== 'string') continue;
+    try { values.push(JSON.parse(block.text)); } catch { /* Förklarande text. */ }
+  }
+  const objects = values.filter(v => v && typeof v === 'object');
+  if (result.isError) {
+    const error = objects.find(v => v.reason || v.code);
+    if (stage === 'MP3' && error?.reason) return {reason:error.reason,error:true};
+    const reason = error?.reason ?? error?.code;
+    if (reason === 'plan_required') throw new SunoError(stage,'PLAN');
+    if (reason === 'no_permission' || reason === 'insufficient_scope') throw new SunoError(stage,'ACCESS');
+    throw new SunoError(stage,'TOOL');
+  }
+  const data = stage === 'LIST'
+    ? objects.find(v => Array.isArray(v.items ?? v.clips))
+    : objects.find(v => v.status || v.reason || v.url || v.error);
+  if (!data) throw new SunoError(stage,'FORMAT');
+  return data;
+}
+
 export async function connect(grant, send = post) {
   const headers = {Authorization: 'Bearer ' + grant.token, Accept: 'application/json, text/event-stream'};
   let nextId = 0;
-  async function rpc(method, params) {
+  async function rpc(stage, method, params) {
     const id = method === 'notifications/initialized' ? undefined : ++nextId;
-    const res = await send(resource, JSON.stringify({jsonrpc:'2.0', id, method, params}), headers);
-    if (method === 'initialize' && res.headers.has('mcp-session-id')) {
-      headers['MCP-Session-Id'] = res.headers.get('mcp-session-id');
+    try {
+      const res = await send(resource, JSON.stringify({jsonrpc:'2.0', id, method, params}), headers);
+      if (method === 'initialize' && res.headers.has('mcp-session-id')) {
+        headers['MCP-Session-Id'] = res.headers.get('mcp-session-id');
+      }
+      if (!id) return await res.body?.cancel();
+      const message = await reply(res, id);
+      if (message?.error) {
+        const code = message.error.code;
+        const known = [-32700,-32600,-32601,-32602,-32603].includes(code);
+        throw new SunoError(stage,known ? 'RPC'+code : 'RPC');
+      }
+      if (message?.id !== id || !message.result) throw new SunoError(stage,'REPLY');
+      return message.result;
+    } catch (error) {
+      if (error instanceof SunoError) throw error;
+      const status = /^HTTP ([1-5][0-9]{2})$/.exec(error.message)?.[1];
+      if (status) throw new SunoError(stage,'HTTP-'+status);
+      if (error.name === 'TimeoutError') throw new SunoError(stage,'TIMEOUT');
+      throw new SunoError(stage,error instanceof SyntaxError ? 'FORMAT' : 'TRANSPORT');
     }
-    if (!id) return res.body?.cancel();
-    const message = await reply(res, id);
-    if (message.id !== id || !message.result || message.error) throw new Error('Fel på MCP-svar');
-    return message.result;
   }
-  const init = await rpc('initialize', {
+  const init = await rpc('INIT','initialize', {
     protocolVersion: '2025-11-25', capabilities: {},
-    clientInfo: {name: 'Lumelo Local', version: '0.1.0'},
+    clientInfo: {name: 'Lumelo', version: '0.1.0'},
   });
   if (!['2025-11-25','2025-06-18','2025-03-26'].includes(init.protocolVersion)) {
-    throw new Error('Okänd MCP-version');
+    throw new SunoError('INIT','VERSION');
   }
   headers['MCP-Protocol-Version'] = init.protocolVersion;
-  await rpc('notifications/initialized', {});
-  let cursor, canCheck = false;
-  for (let page = 0; grant.download && page < 8; page++) {
-    const catalog = await rpc('tools/list', {cursor});
-    const tool = catalog.tools.find(t => t.name === 'audio-download');
-    if (tool) {
-      const confirm = tool.inputSchema?.properties?.confirm;
-      canCheck = confirm?.type === 'boolean' && confirm.default === false;
-      break;
+  await rpc('READY','notifications/initialized', {});
+
+  // Kontrollera verktyg och kreditvillkor först vid ett uttryckligt MP3-val.
+  async function allowsCheck() {
+    let cursor;
+    for (let page = 0; page < 8; page++) {
+      const catalog = await rpc('TOOLS','tools/list', {cursor});
+      if (!Array.isArray(catalog.tools)) throw new SunoError('TOOLS','FORMAT');
+      const tool = catalog.tools.find(t => t.name === 'audio-download');
+      if (tool) {
+        const confirm = tool.inputSchema?.properties?.confirm;
+        return confirm?.type === 'boolean' && confirm.default === false;
+      }
+      cursor = catalog.nextCursor;
+      if (!cursor) break;
     }
-    cursor = catalog.nextCursor;
-    if (!cursor) break;
+    return false;
   }
 
-  async function call(name, args) {
-    const result = await rpc('tools/call', {name, arguments: args});
-    const data = result.structuredContent ??
-      JSON.parse(result.content?.find(c => c.type === 'text')?.text ?? '{}');
-    if (result.isError && !data.reason) throw new Error('Verktygsfel');
-    return data;
+  async function call(stage, name, args) {
+    const result = await rpc(stage,'tools/call', {name, arguments: args});
+    return payload(result,stage);
   }
 
   return {
-    canCheck,
+    canCheck: !!grant.download,
     async list(cursor) {
-      const data = await call('library-list', {limit: 20, cursor});
+      const data = await call('LIST','library-list', {limit: 20, cursor});
       const items = data.items ?? data.clips;
-      if (!Array.isArray(items)) throw new Error('Okänt biblioteksformat');
       const songs = items.filter(item => typeof item?.id === 'string').map(item => ({
         id: item.id, title: String(item.title || 'Namnlös låt').slice(0,160),
       }));
+      if (items.length && !songs.length) throw new SunoError('LIST','FORMAT');
       return {songs, next: data.next_cursor || undefined};
     },
     async check(id) {
-      if (!canCheck) throw new Error('Kontroll saknas');
+      if (!grant.download || !await allowsCheck()) throw new SunoError('TOOLS','UNAVAILABLE');
       // Kontrollera en vald låt. Hämta aldrig filen eller godkänn en kredit.
-      const data = await call('audio-download', {id, format: 'mp3', confirm: false});
+      const data = await call('MP3','audio-download', {id, format: 'mp3', confirm: false});
       if (data.status === 'requires_credit') return 'Kräver en nedladdningskredit';
       if (data.reason === 'quota_exhausted') return 'Kvoten är slut';
       if (data.reason === 'plan_required') return 'Kräver annan plan';

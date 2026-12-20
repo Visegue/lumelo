@@ -21,11 +21,13 @@ node --use-env-proxy --use-system-ca suno/server.mjs
 
 Skriptet verifierar gren och commit, registrerar returadressen hos Suno och sparar `SUNO_PREVIEW_CONFIG` enbart för grenens förhandsvisning. Funktionen lagrar sessionen i en krypterad HttpOnly-kaka i högst 15 minuter.
 
+Vid fel i förhandsvisningen kan du dela felkoden utan låttitlar eller inloggningsuppgifter. `INIT` och `READY` gäller anslutningen, `LIST` låtlistan, `TOOLS` verktygen och `MP3` själva kontrollen.
+
 ## Avgränsning
 
 - Första lokala starten registrerar en publik OAuth-klient hos Suno. Bara klientens id sparas i den ignorerade filen `.env.suno-local`. Ett befintligt id kan anges via `SUNO_CLIENT_ID`. Returadressen är `http://127.0.0.1:8174/callback`.
 - OAuth använder PKCE och engångsvärde för `state`. Behörigheterna är `library:read` och `download`. Den lokala servern håller token och aktuell sida i minnet i högst 15 minuter. Vid frånkoppling försöker servern återkalla token.
-- Sunos MCP-server levererar biblioteket via `library-list`. Testet visar bara titlar. Om verktyget `audio-download` saknar en bekräftelseflagga med standardvärdet `false` stängs kontrollen av.
+- Sunos MCP-server levererar biblioteket via `library-list`. Testet visar bara titlar. Först vid ett MP3-val läses verktygslistan. Om `audio-download` saknar en bekräftelseflagga med standardvärdet `false` stängs kontrollen av.
 - Aktuell MP3-kontroll skickar `confirm: false` och visar resultatet. Eventuella fillänkar kasseras. Låtar importeras ännu inte till spelaren.
 
 Kör `node --test suno/*.test.mjs` för att testa utan konto, nätverksanrop till Suno eller krediter.

@@ -8,7 +8,8 @@ function library(session) {
   const action = session.action ?? button;
   if (session.failed) {
     return `<h1>Ditt Suno-bibliotek</h1>
-      <footer><a href="/api/suno">Försök igen</a>
+      ${session.offerApi?'<p>Du kan koppla från och prova en separat inloggning med API-åtkomst (api:v0). Du väljer själv om du vill godkänna den hos Suno.</p>':''}
+      <footer>${session.offerApi?action('/api','Prova API-åtkomst'):'<a href="/api/suno">Försök igen</a>'}
       ${session.page?action('/first','Första sidan',true):''}
       ${action('/logout','Koppla från',true)}</footer>`;
   }
@@ -65,7 +66,8 @@ export function page(session, notice = '', preview) {
   </svg>
   <h1>Hitta dina låtar i Suno</h1>
   <p>Logga in hos Suno för att se dina låtar och kontrollera vilka som är tillgängliga som MP3.</p>
-  ${preview?`<a href="${escape(preview.url)}" rel="noreferrer">Anslut Suno →</a>`:button('/connect','Anslut Suno →')}
+  ${preview?.api?'<p>Det här testet begär även API-åtkomst (api:v0). Kontrollera behörigheterna hos Suno innan du godkänner. Avbryt om Suno ber om rätt att spendera krediter eller ändra biblioteket.</p>':''}
+  ${preview?`<a href="${escape(preview.url)}" rel="noreferrer">${preview.api?'Anslut med API-åtkomst':'Anslut Suno'} →</a>`:button('/connect','Anslut Suno →')}
   <small>Lumelo begär åtkomst till bibliotek och nedladdning. Testet hämtar inga ljudfiler och godkänner inga kredituttag. Sessionen stängs efter högst 15 minuter.</small>
   <small>Du kommer tillbaka till ${preview?'Lumelos förhandsvisning':'127.0.0.1:8174 på den här datorn'}.</small>`}
   </section></main></html>`;

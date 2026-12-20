@@ -21,12 +21,14 @@ node --use-env-proxy --use-system-ca suno/server.mjs
 
 Skriptet verifierar gren och commit, registrerar returadressen hos Suno och sparar `SUNO_PREVIEW_CONFIG` enbart för grenens förhandsvisning. Funktionen lagrar sessionen i en krypterad HttpOnly-kaka i högst 15 minuter.
 
+Vid `INIT-HTTP-401` kan du välja **Prova API-åtkomst**. Det kopplar från den gamla sessionen. Det frivilliga testet på `/api/suno?mode=api` begär även `api:v0` med en separat klient. Det kräver en engångsregistrering med `node suno/setup-preview.mjs <grendomän> --api-test` och ett nytt bygge. Klientens id sparas i `SUNO_PREVIEW_API_CLIENT_ID` på samma gren.
+
 Vid fel i förhandsvisningen kan du dela felkoden utan låttitlar eller inloggningsuppgifter. `INIT` och `READY` gäller anslutningen, `LIST` låtlistan, `TOOLS` verktygen och `MP3` själva kontrollen.
 
 ## Avgränsning
 
 - Första lokala starten registrerar en publik OAuth-klient hos Suno. Bara klientens id sparas i den ignorerade filen `.env.suno-local`. Ett befintligt id kan anges via `SUNO_CLIENT_ID`. Returadressen är `http://127.0.0.1:8174/callback`.
-- OAuth använder PKCE och engångsvärde för `state`. Behörigheterna är `library:read` och `download`. Den lokala servern håller token och aktuell sida i minnet i högst 15 minuter. Vid frånkoppling försöker servern återkalla token.
+- OAuth använder PKCE och engångsvärde för `state`. Standardbehörigheterna är `library:read` och `download`. Om Suno rapporterar oväntade behörigheter eller saknad läsrätt avbryter Lumelo och försöker återkalla åtkomsten. Den lokala servern håller token och aktuell sida i minnet i högst 15 minuter. Vid frånkoppling försöker servern återkalla token.
 - Sunos MCP-server levererar biblioteket via `library-list`. Testet visar bara titlar. Först vid ett MP3-val läses verktygslistan. Om `audio-download` saknar en bekräftelseflagga med standardvärdet `false` stängs kontrollen av.
 - Aktuell MP3-kontroll skickar `confirm: false` och visar resultatet. Eventuella fillänkar kasseras. Låtar importeras ännu inte till spelaren.
 

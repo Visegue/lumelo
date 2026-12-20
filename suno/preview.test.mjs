@@ -176,3 +176,91 @@ test('låtar visas före MP3-kontroll och finns kvar om verktygslistan fallerar'
   mode='empty';
   assert.match((await visit('',cookie)).body,/Inga låtar/);
 });
+
+test('INIT-HTTP-401 ger ett val att testa API-åtkomst, utan automatisk omstart',async t=>{
+  const settings={SUNO_PREVIEW_API_CLIENT_ID:'api-test'};
+  const open=(query='',cookie='',method='GET')=>visit(query,cookie,method,{},settings);
+  const clients=[], revoked=[];
+  let rejectApi=false;
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    if(url.endsWith('/token/')) {
+      const client=body.get('client_id');
+      clients.push(client);
+      return Response.json({access_token:'privat-'+client,token_type:'Bearer',
+        scope:client==='api-test'?'api:v0 library:read download':'library:read download'});
+    }
+    if(url.endsWith('/revoke_token/')) {
+      revoked.push(body.get('client_id'));
+      return new Response();
+    }
+    const {id,method,params}=JSON.parse(body);
+    if(method==='initialize') {
+      if(clients.at(-1)!=='api-test'||rejectApi) return new Response('privat svar',{status:401});
+      return Response.json({id,result:{protocolVersion:'2025-11-25'}});
+    }
+    if(!id) return new Response(null,{status:202});
+    assert.equal(params.name,'library-list');
+    return Response.json({id,result:{structuredContent:{items:[{id:'one',title:'Min låt'}]}}});
+  });
+  const {pending,state}=await start();
+  const first=await open('?code=one&state='+state+'&mode=api',pending);
+  const failed=await open('',first.cookie);
+  assert.match(failed.body,/INIT-HTTP-401/);
+  assert.doesNotMatch(failed.body,/privat/);
+  assert.deepEqual(clients,['example']);
+  assert.match(failed.body,/Prova API-åtkomst/);
+  const change=await open('?action=api',first.cookie,'POST');
+  assert.equal(change.Location,'/api/suno?mode=api');
+  assert.deepEqual(revoked,['example']);
+  const login=await open('?mode=api',change.cookie);
+  const link=new URL(login.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+  assert.equal(link.searchParams.get('client_id'),'api-test');
+  assert.equal(link.searchParams.get('scope'),'api:v0 library:read download');
+  assert.match(login.body,/api:v0/);
+  const linked=await open('?code=two&state='+link.searchParams.get('state'),login.cookie);
+  assert.deepEqual(clients,['example','api-test']);
+  assert.match((await open('',linked.cookie)).body,/Min låt/);
+  rejectApi=true;
+  const again=await open('',linked.cookie);
+  assert.match(again.body,/INIT-HTTP-401-API/);
+  assert.doesNotMatch(again.body,/Prova API-åtkomst|privat/);
+  await open('?action=logout',linked.cookie,'POST');
+  assert.deepEqual(revoked,['example','api-test']);
+});
+
+test('API-testet registreras separat och begär aldrig credits:spend eller library:write',async()=>{
+  const deployment={name:'lumelo',projectId:'prj_example',readyState:'READY',target:null,alias:[host],
+    meta:{githubCommitRef:'feat/suno',githubCommitOrg:'Visegue',githubCommitRepo:'lumelo',githubCommitSha:'abc'}};
+  const calls=[];
+  const request=(_,data)=>{if(data) calls.push(data);return deployment;};
+  const enroll=(_,url,api)=>register(async(endpoint,body)=>{
+    const info=JSON.parse(body);
+    assert.deepEqual(info.redirect_uris,[origin+path]);
+    assert.equal(info.scope,'api:v0 library:read download');
+    return Response.json({client_id:'alt'});
+  },url,api);
+  await setup(host,'abc',request,enroll,true);
+  assert.deepEqual(calls,[{key:'SUNO_PREVIEW_API_CLIENT_ID',type:'sensitive',target:['preview'],
+    gitBranch:'feat/suno',value:'alt'}]);
+  const login=await visit('?mode=api');
+  assert.doesNotMatch(login.body,/api:v0|API-åtkomst/);
+});
+
+test('oväntade behörigheter avvisas innan Suno-biblioteket öppnas',async t=>{
+  const {pending,state}=await start();
+  let revocations=0;
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    if(url.endsWith('/token/')) return Response.json({
+      access_token:'privat',token_type:'Bearer',scope:'library:read download credits:spend',
+    });
+    assert.ok(url.endsWith('/revoke_token/'));
+    assert.equal(body.get('token'),'privat');
+    revocations++;
+    return new Response();
+  });
+  const result=await visit('?state='+state+'&code=test',pending);
+  assert.equal(revocations,1);
+  assert.match(result['Set-Cookie'],/Max-Age=0$/);
+  assert.equal(result.Location,path+'?failed=scope');
+  assert.match((await visit('?failed=scope')).body,/OAUTH-SCOPE/);
+});

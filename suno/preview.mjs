@@ -56,9 +56,16 @@ function actionFor(songs) {
   };
 }
 
-function problem(error, mp3 = false) {
+function problem(error, mp3 = false, session) {
   const code = failureCode(error);
   let message = mp3 ? 'Kunde inte kontrollera MP3.' : 'Kunde inte läsa ditt Suno-bibliotek.';
+  if (code === 'INIT-HTTP-401') {
+    if (!session?.api) return 'Suno nekade anslutningen innan låtlistan kunde hämtas. Felkod '+code+'.';
+    if (session.grant.apiGranted == null) return 'Suno nekade anslutningen utan att ange beviljade behörigheter. Felkod INIT-HTTP-401-UNKNOWN.';
+    return session.grant.apiGranted
+      ? 'Suno nekade även anslutningen med API-åtkomst. Felkod INIT-HTTP-401-API.'
+      : 'Suno beviljade inte API-åtkomst. Felkod INIT-HTTP-401-SCOPE.';
+  }
   if (code.endsWith('HTTP-401')) message += ' Koppla från och anslut igen.';
   else if (code.endsWith('HTTP-403') || code.endsWith('-ACCESS')) message += ' Suno nekade åtkomst.';
   else if (code.endsWith('-PLAN')) message += ' Suno kräver en annan plan.';
@@ -97,11 +104,18 @@ export async function preview(req, res, env = process.env) {
   if (!get && req.headers.origin !== origin) return end(403);
   const settings = config(env,host);
   if (!settings) return end(503,'Suno behöver konfigureras för '+host);
-  const {clientId,key} = settings;
+  const {key} = settings;
+  const apiClient = env.SUNO_PREVIEW_API_CLIENT_ID;
   const cookie = sessionCookie(req,res,key,callback);
   const session = cookie.read();
   const params = new URL(req.url,origin).searchParams;
-  const html = (data,notice,url) => end(200,page(data,notice,{nonce:style,url}),'text/html');
+  // Bara den krypterade sessionen väljer klient vid kodutbyte och återkallning.
+  const clientId = session?.api ? apiClient : settings.clientId;
+  if (!clientId) {
+    cookie.write();
+    return redirect();
+  }
+  const html = (data,notice,url,api=false) => end(200,page(data,notice,{nonce:style,url,api}),'text/html');
   if (get && ['code','state','error'].some(field => params.has(field))) {
     res.setHeader('Referrer-Policy','no-referrer');
     if (!session?.verifier || params.getAll('state').length !== 1 ||
@@ -111,30 +125,36 @@ export async function preview(req, res, env = process.env) {
     let grant;
     try {
       grant = await exchange(clientId,session,params,undefined,callback);
-      cookie.write({grant,expires:grant.expires});
+      cookie.write({grant,api:session.api,expires:grant.expires});
       return redirect();
-    } catch {
+    } catch (error) {
       cookie.write();
       if (grant) await revoke(clientId,grant.token).catch(()=>{});
-      return redirect(path+'?failed=1');
+      const failure = error.message === 'OAUTH-SCOPE' ? 'scope' : '1';
+      return redirect(path+'?failed='+failure+(session.api?'&mode=api':''));
     }
   }
   if (!session?.grant) {
     if (!get) return redirect();
-    const {state,verifier,url} = begin(clientId,callback);
-    cookie.write({state,verifier,expires:Date.now()+600000});
-    return html(null,params.has('failed')?'Kunde inte ansluta till Suno. Försök igen.':'',url);
+    const api = !!apiClient && params.get('mode') === 'api';
+    const {state,verifier,url} = begin(api ? apiClient : settings.clientId,callback,api);
+    cookie.write({state,verifier,api,expires:Date.now()+600000});
+    const notice = params.get('failed') === 'scope'
+      ? 'Lumelo avbröt anslutningen eftersom behörigheterna inte stämde. Kontrollera åtkomsten hos Suno. Felkod OAUTH-SCOPE.'
+      : params.has('failed') ? 'Kunde inte ansluta till Suno. Försök igen.' : '';
+    return html(null,notice,url,api);
   }
   const action = get ? '' : params.get('action');
-  if (action === 'logout') {
+  const switchToApi = action === 'api' && apiClient && !session.api;
+  if (action === 'logout' || switchToApi) {
     cookie.write();
     try { await revoke(clientId,session.grant.token); }
     catch { return end(502,'Utloggad här. Kontrollera åtkomsten i Suno.'); }
-    return redirect();
+    return redirect(switchToApi ? path+'?mode=api' : path);
   }
   if (!get && !['first','next','check'].includes(action)) return end(400);
   if (action === 'first') {
-    cookie.write({grant:session.grant,expires:session.expires});
+    cookie.write({...session,cursor:undefined});
     return redirect();
   }
   try {
@@ -154,6 +174,7 @@ export async function preview(req, res, env = process.env) {
     }
     return html({client,songs,next,page:!!session.cursor,action:actionFor(songs)},notice);
   } catch (error) {
-    return html({failed:true,page:!!session.cursor,action:actionFor([])},problem(error));
+    const offerApi = apiClient && !session.api && failureCode(error) === 'INIT-HTTP-401';
+    return html({failed:true,offerApi,page:!!session.cursor,action:actionFor([])},problem(error,false,session));
   }
 }

@@ -4,15 +4,16 @@ function button(path, title, secondary = false) {
   return `<form method="post" action="${path}"><button class="${secondary?'secondary':''}">${title}</button></form>`;
 }
 
-function scopeComparison({requested,reported,hidden}) {
-  const list = (names,hide=false) => {
-    const labels = names.map(name => `<code>${escape(name)}</code>`);
-    if (hide) labels.push('<em>Okänt värde dolt</em>');
-    return labels.join(' ') || 'Inga';
-  };
+function scopeComparison({requested,reported,extra=[],hidden}) {
+  const list = names => names.map(name => `<code>${escape(name)}</code>`).join(' ');
+  const unexpected = [...reported.filter(name => !requested.includes(name)),...extra];
+  const masked = hidden > 1 ? hidden+' dolda värden' : 'Okänt värde dolt';
   return `<div class="scopes">
     <div><strong>Lumelo begärde</strong>${list(requested)}</div>
-    <div><strong>Suno rapporterade</strong>${list(reported,hidden)}</div>
+    <div><strong>Suno rapporterade</strong>${list(reported.filter(name => requested.includes(name))) || 'Inga av de begärda'}</div>
+    ${unexpected.length || hidden ? `<div class="extra"><strong>Utöver begäran</strong>
+      ${list(unexpected)}
+      ${hidden ? `<em>${masked}</em>` : ''}</div>` : ''}
   </div>`;
 }
 
@@ -64,7 +65,8 @@ export function page(session, notice = '', preview) {
   .scopes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:16px;margin:20px 0}
   .scopes strong{display:block;margin-bottom:6px}
   .scopes code,.scopes em{display:inline-block;font-size:14px;color:#99f5ea;background:#182c38;padding:3px 7px;border-radius:6px;margin:3px 0}
-  .scopes em{color:#ffdbec;background:#43233b}
+  .scopes .extra{grid-column:1/-1;overflow-wrap:anywhere}
+  .extra code,.scopes em{color:#ffdbec;background:#43233b}
   aside{overflow-wrap:anywhere}
   svg{display:block;width:100%;margin-bottom:24px}
   @media(max-width:470px){li{align-items:flex-start;flex-direction:column}}

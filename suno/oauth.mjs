@@ -68,9 +68,37 @@ const publicNames = [
   'catalog:link','studio:write','telemetry:write','session:create',
 ];
 
-function scopeDetails(allowed, scopes) {
+// Bygg bara etiketter av kända ord. Detta påverkar aldrig scopeProblem.
+const labelWords = new Set([
+  ...publicNames.flatMap(name => name.split(/[:_-]/)),
+  'openid','email','address','phone','mcp','suno','user','account','basic','public',
+  'default','private','all','tools','use','list','audio','songs','song','clips','clip',
+  'tracks','track','playlists','playlist','play','stream','permissions','manage','*',
+]);
+
+function extraLabel(name) {
+  if (name.length > 36 || !/^[a-z0-9*]+(?:[:._-][a-z0-9*]+){0,3}$/.test(name)) return;
+  const parts = name.split(/([:._-])/);
+  if (!parts.some(part => labelWords.has(part))) return;
+  return parts.map((part,i) => i%2 || labelWords.has(part) || /^v[0-9]{1,2}$/.test(part)
+    ? part : '…').join('');
+}
+
+function scopeDetails(allowed, scopes, secrets) {
   const reported = publicNames.filter(name => scopes.includes(name));
-  return {requested:allowed,reported,hidden:scopes.some(name => !publicNames.includes(name))};
+  const extra = [];
+  let hidden = 0;
+  for (const name of new Set(scopes)) {
+    if (publicNames.includes(name)) continue;
+    const label = extraLabel(name);
+    if (!label || extra.length >= 6 ||
+        secrets.some(value => typeof value === 'string' && value.trim() === name)) {
+      hidden++;
+    } else {
+      extra.push(label);
+    }
+  }
+  return {requested:allowed,reported,extra,hidden};
 }
 
 export class ScopeError extends Error {
@@ -140,7 +168,9 @@ export async function exchange(clientId, pending, params, send = post, callback 
       attempts.push(revoke(clientId,grant.refresh_token,send,'refresh_token'));
     }
     const results = await Promise.allSettled(attempts);
-    const details = scopes ? scopeDetails(allowed,scopes) : undefined;
+    const details = scopes ? scopeDetails(allowed,scopes,[
+      grant.access_token,grant.refresh_token,grant.id_token,code,pending.verifier,pending.state,
+    ]) : undefined;
     throw new ScopeError(issue,results.some(r => r.status === 'rejected'),details);
   }
   return {token: grant.access_token.trim(), apiGranted: grant.scope == null ? undefined : scopes.includes('api:v0'),

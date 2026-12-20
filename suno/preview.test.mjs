@@ -318,3 +318,32 @@ test('förhandsvisningen visar skillnaden mellan begärda och rapporterade rätt
   const expired=await open(result.Location.slice(path.length),blocked.cookie);
   assert.doesNotMatch(expired.body,/read_music|create:upload/);
 });
+
+test('API-testet markerar extra namn men döljer känsliga och okända värden',async t=>{
+  const open=(query='',cookie='')=>visit(query,cookie,'GET',{},{SUNO_PREVIEW_API_CLIENT_ID:'api-test'});
+  const login=await open('?mode=api');
+  const link=new URL(login.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+  const revoked=[];
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    if(url.endsWith('/token/')) return Response.json({
+      token_type:'Bearer',access_token:'music:read',refresh_token:'user:read',
+      scope:'api:v0 library:read download mcp:access mcp:access openid music:read user:read profile:access privat@example.org <privat> privat:write',
+    });
+    assert.ok(url.endsWith('/revoke_token/'));
+    revoked.push(body.get('token_type_hint'));
+    return new Response();
+  });
+  const result=await open('?code=profile:access&state='+link.searchParams.get('state'),login.cookie);
+  assert.deepEqual(revoked.sort(),['access_token','refresh_token']);
+  assert.equal(result.Location,path+'?failed=scope');
+  assert.doesNotMatch(result.cookie,/privat|mcp:access|music:read|user:read/);
+  const blocked=await open('?failed=scope',result.cookie);
+  assert.match(blocked.body,/OAUTH-SCOPE-EXTRA/);
+  assert.match(blocked.body,/Utöver begäran/);
+  assert.equal(blocked.body.match(/mcp:access/g)?.length,1);
+  assert.match(blocked.body,/openid/);
+  assert.match(blocked.body,/…:write/);
+  assert.match(blocked.body,/5 dolda värden/);
+  assert.doesNotMatch(blocked.body,/privat|music:read|user:read|profile:access|Anslut Suno/);
+  assert.match(blocked['Set-Cookie'],/Max-Age=0$/);
+});

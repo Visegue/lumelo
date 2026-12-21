@@ -48,14 +48,14 @@ function payload(result, stage) {
     if (reason === 'no_permission' || reason === 'insufficient_scope') throw new SunoError(stage,'ACCESS');
     throw new SunoError(stage,'TOOL');
   }
-  const data = stage === 'LIST'
+  const data = stage === 'LIST' || stage === 'LIKED'
     ? objects.find(v => Array.isArray(v.items ?? v.clips))
     : objects.find(v => v.status || v.reason || v.url || v.error);
   if (!data) throw new SunoError(stage,'FORMAT');
   return data;
 }
 
-export async function connect(grant, send = post) {
+export async function connect(grant, send = post, observe) {
   const headers = {Authorization: 'Bearer ' + grant.token, Accept: 'application/json, text/event-stream'};
   let nextId = 0;
   async function rpc(stage, method, params) {
@@ -67,6 +67,7 @@ export async function connect(grant, send = post) {
       }
       if (!id) return await res.body?.cancel();
       const message = await reply(res, id);
+      observe?.(stage,message);
       if (message?.error) {
         const code = message.error.code;
         const known = [-32700,-32600,-32601,-32602,-32603].includes(code);
@@ -92,12 +93,17 @@ export async function connect(grant, send = post) {
   headers['MCP-Protocol-Version'] = init.protocolVersion;
   await rpc('READY','notifications/initialized', {});
 
-  // Kontrollera verktyg och kreditvillkor först vid ett uttryckligt MP3-val.
+  async function catalogPage(cursor) {
+    const catalog = await rpc('TOOLS','tools/list', {cursor});
+    if (!Array.isArray(catalog.tools)) throw new SunoError('TOOLS','FORMAT');
+    return catalog;
+  }
+
+  // Kontrollera kreditvillkor först vid ett uttryckligt MP3-val.
   async function allowsCheck() {
     let cursor;
     for (let page = 0; page < 8; page++) {
-      const catalog = await rpc('TOOLS','tools/list', {cursor});
-      if (!Array.isArray(catalog.tools)) throw new SunoError('TOOLS','FORMAT');
+      const catalog = await catalogPage(cursor);
       const tool = catalog.tools.find(t => t.name === 'audio-download');
       if (tool) {
         const confirm = tool.inputSchema?.properties?.confirm;
@@ -116,6 +122,10 @@ export async function connect(grant, send = post) {
 
   return {
     canCheck: !!grant.download,
+    catalogPage,
+    async checkLiked() {
+      await call('LIKED','library-liked',{limit:1});
+    },
     async list(cursor, limit = 20) {
       const data = await call('LIST','library-list', {limit, cursor});
       const items = data.items ?? data.clips;

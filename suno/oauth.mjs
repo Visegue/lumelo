@@ -7,11 +7,15 @@ const redirect = origin + '/callback';
 const scope = (api, libraryOnly) => (api ? 'api:v0 ' : '') + 'library:read' + (libraryOnly ? '' : ' download');
 export const nonce = () => randomBytes(32).toString('base64url');
 
-export async function post(url, body, headers = {}, signal = AbortSignal.timeout(60000)) {
-  const res = await fetch(url, {
+export function request(url, body, headers = {}, signal = AbortSignal.timeout(60000)) {
+  return fetch(url, {
     method: 'POST', redirect: 'error', signal,
     headers: {'Content-Type': 'application/json', ...headers}, body,
   });
+}
+
+export async function post(url, body, headers, signal) {
+  const res = await request(url,body,headers,signal);
   if (!res.ok) {
     await res.body?.cancel();
     throw new Error('HTTP ' + res.status);
@@ -63,7 +67,7 @@ const scopeIssues = new Map([
 ]);
 
 // Publicerade och observerade namn för visning. De ger ingen åtkomst.
-const publicNames = [
+export const publicNames = [
   'visuals',
   'api:v0','library:read','download','credits:spend','library:search','library:write',
   'offline_access','profile:read','read_profile','generate_music','read_music',

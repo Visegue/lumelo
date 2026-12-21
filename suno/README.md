@@ -29,6 +29,16 @@ Suno har även rapporterat `visuals`. Det stoppas normalt med `OAUTH-SCOPE-VISUA
 
 Engångstestet anropar bara `library-list` efter anslutningen och försöker sedan återkalla åtkomsten även vid fel. Inga token sparas. Högst fem titlar ligger i en krypterad kaka fram till resultatvisning eller i högst en minut.
 
+### Samlad felsökning
+
+Öppna `/api/suno?mode=report` och välj om du godtar samma tillägg som i engångstestet. Logga in en gång och kopiera **Rapport att dela**. Rapporten tas bort från kakan vid visning eller efter en minut.
+
+Testet följer OAuth, MCP-start, verktygskatalog och `library-list` (högst fem låtar). Om åtkomst nekas och katalogen erbjuder `library-liked` kan det jämföra med en gillad låt. Inga filer hämtas och inga fler behörigheter begärs. Lumelo försöker återkalla åtkomsten även vid fel.
+
+Rapporten visar bygget, UTC-tid, HTTP-status, kända fel och behörigheter. **Krav** kommer från strukturerade uppgifter. **Nämner** anger ord i ett svar och bevisar inget krav. En nekad läsning utan angivet skäl kan behöva utredas av Suno. Inga låttitlar, identifierare för konton eller sessioner, token eller råa svar ingår.
+
+### Separat kontroll av behörigheter
+
 På `/api/suno?mode=diagnose` kan du välja **Felsök behörigheter**. Samma begäran som i lästestet görs, men Lumelo försöker återkalla åtkomsten direkt utan att öppna biblioteket. Kopiera texten under **Rapport att dela**.
 
 Om Suno anger ett enda okänt ord på högst 32 bokstäver kan du välja **Visa ordet** inom en minut. Ordet ligger i den krypterade kakan tills det visas eller tiden går ut. Det ingår inte i rapporten. Värden som matchar inloggningsuppgifter eller följer på en misslyckad återkallning visas inte.

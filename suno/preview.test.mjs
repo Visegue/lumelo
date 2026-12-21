@@ -557,3 +557,145 @@ test('engångstestet avvisar saknade och ytterligare behörigheter',async t=>{
   for(scope of denied) assert.equal((await onceLogin()).Location,path+'?failed=scope');
   assert.equal(revoked,denied.length);
 });
+
+async function runFullTest(t,{scope='api:v0 library:read visuals',list,liked,tools,init,token,revoke=200}={}) {
+  const calls=[];
+  const consent=await onceVisit('?mode=report');
+  assert.match(consent.body,/gillad låt/);
+  assert.match(consent.body,/allow-report/);
+  assert.doesNotMatch(consent.body,/authorize\//);
+  assert.equal((await onceVisit('?action=allow-report','','POST',{origin:'null'})).status,403);
+  const login=await onceVisit('?action=allow-report','','POST');
+  const link=new URL(login.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+  assert.equal(link.searchParams.get('scope'),'api:v0 library:read');
+  const success={structuredContent:{items:[{id:'secretId',title:'PrivateTitle'}]}};
+  t.mock.method(globalThis,'fetch',async(url,{body,headers})=>{
+    if(url.endsWith('/token/')) {
+      calls.push('token');
+      return token || Response.json({token_type:'Bearer',scope,access_token:'secretAccess',refresh_token:'secretRefresh'});
+    }
+    if(url.endsWith('/revoke_token/')) {
+      calls.push(body.get('token_type_hint'));
+      return new Response(null,{status:revoke});
+    }
+    assert.equal(url,resource);
+    const {id,method,params}=JSON.parse(body);
+    calls.push(params.name || method);
+    assert.equal(headers.Authorization,'Bearer secretAccess');
+    if(method==='initialize') return init || Response.json({id,result:{protocolVersion:'2025-11-25'}},
+      {headers:{'mcp-session-id':'secretSession'}});
+    assert.equal(headers['MCP-Session-Id'],'secretSession');
+    if(!id) return new Response(null,{status:202});
+    if(method==='tools/list') {
+      if(tools) return tools;
+      if(!params.cursor) return Response.json({id,result:{nextCursor:'secretCursor',tools:[
+        {name:'audio-download'},{name:'library-list',description:'requires library:read private@example.org',
+          inputSchema:{properties:{limit:{type:'integer'}}}}]}});
+      return Response.json({id,result:{tools:[{name:'library-liked'},{name:'secretTool'}]}});
+    }
+    const primary=params.name==='library-list';
+    assert.deepEqual(params,{name:primary?'library-list':'library-liked',arguments:{limit:primary?5:1}});
+    const result=(primary?list:liked) ?? success;
+    return result instanceof Response?result:Response.json({id,result});
+  });
+  const result=await onceVisit('?code=secretCode&state='+link.searchParams.get('state'),login.cookie);
+  assert.equal(result.Location,path+'?result=report');
+  assert.match(result['Set-Cookie'],/Max-Age=60$/);
+  const page=await onceVisit('?result=report',result.cookie);
+  assert.match(page['Set-Cookie'],/Max-Age=0$/);
+  assert.equal((await onceVisit('?result=report',page.cookie)).status,410);
+  assert.doesNotMatch(page.body,/secret|private@example|PrivateTitle|Bearer|<script>/i);
+  return {calls,report:page.body.match(/<pre[^>]*>([\s\S]*?)<\/pre>/)[1],body:page.body};
+}
+
+test('samlad rapport skiljer verktygsfel från HTTP och jämför läsrätt med samma inloggning',async t=>{
+  const {calls,report,body}=await runFullTest(t,{list:{isError:true,
+    structuredContent:{reason:'no_permission',code:'forbidden',message:'secretMessage'},
+    content:[{type:'text',text:JSON.stringify({error:{missing_scopes:['library:search','secretScope']}})}]}});
+  assert.deepEqual(calls,['token','initialize','notifications/initialized','tools/list','tools/list',
+    'library-list','library-liked','access_token','refresh_token']);
+  assert.match(report,/api:v0 library:read visuals/);
+  assert.match(report,/INIT HTTP 200.*2025-11-25/);
+  assert.match(report,/library-list \(5\) HTTP 200.*isError.*no_permission.*forbidden.*krav library:search/);
+  assert.match(report,/library-liked \(1\) HTTP 200.*läsbar/);
+  assert.match(body,/tillät läsning av gillade låtar/);
+});
+
+test('kontrollrapporten läser Bearer-krav och inbäddade fel men röjer aldrig fritext',async t=>{
+  const {report,body}=await runFullTest(t,{
+    list:new Response('secret',{status:403,headers:{'WWW-Authenticate':'Bearer error="insufficient_scope", scope="library:read profile:read", error_description="secret"'}}),
+    liked:{isError:true,content:[{type:'text',text:'{"code":"insufficient_scope","message":"secret"}'}]},revoke:503});
+  assert.match(report,/LIST-HTTP-403/);
+  assert.match(report,/insufficient_scope.*krav library:read profile:read/);
+  assert.match(report,/library-liked .*insufficient_scope/);
+  assert.match(report,/access HTTP 503.*refresh HTTP 503/);
+  assert.match(body,/Återkallningen kunde inte/);
+});
+
+test('katalogfel stoppar inte en oberoende läsning, titlar utelämnas',async t=>{
+  const {report,calls}=await runFullTest(t,{tools:new Response(null,{status:503})});
+  assert.match(report,/TOOLS-HTTP-503/);
+  assert.match(report,/LIST-OK/);
+  assert.ok(!calls.includes('library-liked'));
+});
+
+test('ny behörighet stoppar hela kontrollen före MCP men lämnar rapport',async t=>{
+  const {calls,report}=await runFullTest(t,{scope:'library:read api:v0 credits:spend'});
+  assert.deepEqual(calls,['token','access_token','refresh_token']);
+  assert.match(report,/OAUTH-SCOPE-CREDITS/);
+  assert.match(report,/INIT ej körd/);
+});
+
+test('fel vid start lämnar protokollkod och återkallningsstatus',async t=>{
+  const {report,calls}=await runFullTest(t,{init:Response.json({id:1,error:{code:-32602,message:'secret'}})});
+  assert.match(report,/JSON-RPC.*-32602/);
+  assert.deepEqual(calls,['token','initialize','access_token','refresh_token']);
+});
+
+test('nekat kodutbyte ger rapport utan MCP-anrop',async t=>{
+  const {report,calls}=await runFullTest(t,{token:Response.json({error:'invalid_grant',error_description:'secret'},{status:400})});
+  assert.deepEqual(calls,['token']);
+  assert.match(report,/OAUTH-HTTP-400/);
+  assert.match(report,/invalid_grant/);
+});
+
+test('en spärr eller osäker verktygsbeskrivning stoppar läsning men återkallar åtkomst',async t=>{
+  for (const tools of [new Response(null,{status:429}),Response.json({id:2,result:{tools:[
+    {name:'library-list',annotations:{destructiveHint:true}}]}})]) {
+    await t.test('stopp före låtlistan',async sub=>{
+      const {calls,report}=await runFullTest(sub,{tools});
+      assert.deepEqual(calls,['token','initialize','notifications/initialized','tools/list','access_token','refresh_token']);
+      assert.match(report,/library-list \(5\) ej körd/);
+    });
+  }
+});
+
+test('planfel och okända svar startar inga fler verktyg',async t=>{
+  for (const reason of ['plan_required','secret','rate_limited']) {
+    await t.test('ingen extraläsning',async sub=>{
+      const {calls}=await runFullTest(sub,{list:{isError:true,structuredContent:{reason}}});
+      assert.ok(!calls.includes('library-liked'));
+      assert.deepEqual(calls.slice(-2),['access_token','refresh_token']);
+    });
+  }
+});
+
+test('två nekade läsningar redovisas också utan uppgift om saknad behörighet',async t=>{
+  const denial={isError:true,structuredContent:{reason:'no_permission',code:'forbidden'}};
+  const {body,report}=await runFullTest(t,{list:denial,liked:denial});
+  assert.match(body,/nekade båda läsningarna/);
+  assert.match(body,/Inget ytterligare behörighetskrav/);
+  assert.match(report,/LIST-ACCESS.*no_permission/);
+  assert.match(report,/LIKED-ACCESS.*no_permission/);
+});
+
+test('SSE med MCP-utmaning visar bara kända krav och inga råa svar',async t=>{
+  const result={isError:true,_meta:{'mcp/www_authenticate':[
+    'Bearer error="insufficient_scope", scope="library:search secretScope"']},
+    content:[{type:'text',text:'secretMessage private@example.org'}]};
+  const list=new Response('data: '+JSON.stringify({id:4,result})+'\n\n',
+    {headers:{'Content-Type':'text/event-stream'}});
+  const {report}=await runFullTest(t,{list});
+  assert.match(report,/insufficient_scope/);
+  assert.match(report,/Krav utanför rapporterad åtkomst: library:search/);
+});

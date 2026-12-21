@@ -40,6 +40,23 @@ function diagnosis({report,wordLength,privateWord}) {
 }
 
 function onceTest(session, preview) {
+  if (session?.testReport) {
+    const {summary,warning,lines}=session.testReport;
+    return `<h1>Suno · testresultat</h1>
+      <p>${escape(summary)}</p>
+      ${warning?'<aside>Återkallningen kunde inte bekräftas. Kontrollera åtkomsten hos Suno.</aside>':''}
+      <h2>Rapport att dela</h2>
+      <pre tabindex="0">${escape(lines.join('\n'))}</pre>
+      <small>Markera och kopiera hela rutan innan du lämnar sidan. Rapporten innehåller inga låttitlar, konto-id eller inloggningsuppgifter.</small>
+      <footer><a class="secondary" href="/">Öppna spelaren</a></footer>`;
+  }
+  if (session?.reportMode) return `
+    <h1>Felsök Suno i ett svep</h1>
+    <p>En inloggning testar anslutningen, verktygskatalogen och läsning av upp till fem låtar. Vid nekad åtkomst kan testet även kontrollera en gillad låt. Inga titlar visas eller sparas.</p>
+    <p>Lumelo begär <code>api:v0</code> och <code>library:read</code>. Suno kan lägga till <code>visuals</code>. Exakt vad det ger för åtkomst är oklart.</p>
+    <p>Testet använder inga bild-, video- eller nedladdningsverktyg. Lumelo försöker återkalla åtkomsten direkt efter testet.</p>
+    ${button('/api/suno?action=allow-report','Tillåt visuals för felsökningen')}
+    <footer><a class="secondary" href="/">Avstå och öppna spelaren</a></footer>`;
   if (session?.onceConsent) return `
     <h1>Testa låtlistan en gång</h1>
     <p>Lumelo begär <code>api:v0</code> och <code>library:read</code>. Suno har även skickat <code>visuals</code>. Vi vet inte exakt vilken åtkomst det ger.</p>
@@ -48,7 +65,7 @@ function onceTest(session, preview) {
     ${button('/api/suno?action=allow-once','Tillåt visuals för ett lästest')}
     <footer><a class="secondary" href="/">Avstå och öppna spelaren</a></footer>`;
   if (preview?.once) return `
-    <h1>Engångstest av låtlistan</h1>
+    <h1>${preview.reportMode?'Felsök Suno i ett svep':'Engångstest av låtlistan'}</h1>
     <p>Du har valt att tillåta tillägget <code>visuals</code> för ett lästest. Avbryt om Suno ber om fler behörigheter, till exempel att ändra biblioteket eller spendera krediter.</p>
     <a href="${escape(preview.url)}" rel="noreferrer">Fortsätt till Suno →</a>`;
   const {titles,error,visuals,revokeFailed} = session.onceResult;
@@ -118,7 +135,7 @@ export function page(session, notice = '', preview) {
   @media(max-width:470px){li{align-items:flex-start;flex-direction:column}}
   </style><main><header><div><b>●</b>Lumelo</div><span>${preview?'Förhandsvisning':'Lokalt test'} · Suno</span></header>
   <section>${notice?`<aside role="alert">${escape(notice)}</aside>`:''}
-  ${session?.onceConsent || preview?.once || session?.onceResult ? onceTest(session,preview) :
+  ${session?.onceConsent || preview?.once || session?.onceResult || session?.testReport ? onceTest(session,preview) :
     session?.report?diagnosis(session):session?.blocked?`
     <h1>Anslutningen stoppades</h1>
     ${session.details?scopeComparison(session.details):''}

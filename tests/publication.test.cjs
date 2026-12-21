@@ -14,11 +14,12 @@ test('bygget publicerar bara appens filer och skyddar lokal konfiguration',t=>{
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   fs.copyFileSync(path.join(root,'index.html'),path.join(dir,'index.html'));
   fs.writeFileSync(path.join(dir,'.env.local'),'test');
-  const build=()=>execFileSync(process.execPath,[path.join(root,'scripts/build.mjs')],{cwd:dir,stdio:'pipe'});
+  const build=(stage='production',branch='feat/suno')=>execFileSync(process.execPath,[path.join(root,'scripts/build.mjs')],{cwd:dir,stdio:'pipe',env:{...process.env,VERCEL_ENV:stage,VERCEL_GIT_COMMIT_REF:branch}});
   build();
   build();
   const output=path.join(dir,config.outputDirectory);
   const html=fs.readFileSync(path.join(output,'index.html'),'utf8');
+  assert.match(html,/connect-src 'none'/);
   assert.doesNotMatch(html,/<style[ >]|<script(?![^>]* src=)|\son\w+=|\sstyle=/i);
   const assets=[...html.matchAll(/(?:src|href)="\/([\w.]+)"/g)].map(m=>m[1]);
   assert.equal(assets.length,3);
@@ -28,6 +29,15 @@ test('bygget publicerar bara appens filer och skyddar lokal konfiguration',t=>{
     new vm.Script(code);
     assert.doesNotMatch(code,/\.innerHTML\s*=|\beval\(|\bfetch\(/);
   }
+  build('preview','feat/annan');
+  assert.equal(fs.readFileSync(path.join(output,'index.html'),'utf8'),html);
+  build('preview');
+  const preview=fs.readFileSync(path.join(output,'index.html'),'utf8');
+  assert.doesNotMatch(preview,/connect-src 'none'/);
+  const player=fs.readFileSync(path.join(output,preview.match(/src="\/(lumelo\.\w+\.js)"/)[1]),'utf8');
+  new vm.Script(player);
+  assert.match(player,/\/api\/suno/);
+  assert.doesNotMatch(player,/\.innerHTML\s*=|\beval\(|SUNO_PREVIEW/);
   fs.writeFileSync(path.join(output,'private.wav'),'test');
   assert.throws(build,/Oväntad fil/);
 });
@@ -38,7 +48,7 @@ test('Vercel blockerar externa skript, nätverksanrop och inramning',()=>{
   for(const path of ['/','/index.html','/app.js','/api/sunother']) assert.match(path,applies);
   assert.doesNotMatch('/api/suno',applies);
   const policy=headers.find(h=>h.key==='Content-Security-Policy').value.split('; ');
-  for(const rule of ["default-src 'none'","connect-src 'none'","frame-ancestors 'none'",
+  for(const rule of ["default-src 'none'","connect-src 'self'","frame-ancestors 'none'",
                      "worker-src 'self'","script-src 'self'","style-src 'self'"]){
     assert.ok(policy.includes(rule),rule);
   }

@@ -1,6 +1,7 @@
 import {createCipheriv, createDecipheriv, randomBytes, createHash} from 'node:crypto';
-import {begin, exchange, nonce, post, revoke, ScopeError, scopeNotice} from './oauth.mjs';
+import {begin, exchange, nonce, post, revokeGrant, ScopeError, scopeNotice} from './oauth.mjs';
 import {connect, failureCode} from './library.mjs';
+import {streamMp3} from './audio.mjs';
 import {page} from './page.mjs';
 import {runReport} from './report.mjs';
 
@@ -48,42 +49,15 @@ function sessionCookie(req, res, key, callback) {
   return {read,write};
 }
 
-function actionFor(songs) {
-  return (route, label, secondary) => {
-    const [,action,index] = route.split('/');
-    const query = action === 'check' ? '&amp;ref='+ref(songs[index]) : '';
-    return '<form method="post" action="'+path+'?action='+action+query+'"><button class="'+
-      (secondary?'secondary':'')+'">'+label+'</button></form>';
-  };
-}
-
-function problem(error, mp3 = false, session) {
+function problem(error, mp3 = false) {
   const code = failureCode(error);
   let message = mp3 ? 'Kunde inte kontrollera MP3.' : 'Kunde inte läsa ditt Suno-bibliotek.';
-  if (code === 'INIT-HTTP-401') {
-    if (!session?.api) return 'Suno nekade anslutningen innan låtlistan kunde hämtas. Felkod '+code+'.';
-    if (session.grant.apiGranted == null) return 'Suno nekade anslutningen utan att ange beviljade behörigheter. Felkod INIT-HTTP-401-UNKNOWN.';
-    return session.grant.apiGranted
-      ? 'Suno nekade även anslutningen med API-åtkomst. Felkod INIT-HTTP-401-API.'
-      : 'Suno beviljade inte API-åtkomst. Felkod INIT-HTTP-401-SCOPE.';
-  }
   if (code.endsWith('HTTP-401')) message += ' Koppla från och anslut igen.';
   else if (code.endsWith('HTTP-403') || code.endsWith('-ACCESS')) message += ' Suno nekade åtkomst.';
   else if (code.endsWith('-PLAN')) message += ' Suno kräver en annan plan.';
   else if (code.endsWith('HTTP-429')) message += ' Vänta en stund och försök igen.';
   else if (code === 'TOOLS-UNAVAILABLE') message += ' Suno erbjuder ingen säker kontroll.';
   return message+' Felkod '+code+'.';
-}
-
-async function readOnce(token) {
-  const signal = AbortSignal.timeout(15000);
-  try {
-    const client = await connect({token,download:false},(url,body,headers)=>post(url,body,headers,signal));
-    const {songs} = await client.list(undefined,5);
-    return {titles:songs.slice(0,5).map(song=>Array.from(song.title).slice(0,60).join(''))};
-  } catch (error) {
-    return {error:failureCode(error)};
-  }
 }
 
 export async function preview(req, res, env = process.env) {
@@ -122,32 +96,13 @@ export async function preview(req, res, env = process.env) {
   const cookie = sessionCookie(req,res,key,callback);
   const session = cookie.read();
   const params = new URL(req.url,origin).searchParams;
-  // Bara den krypterade sessionen väljer klient vid kodutbyte och återkallning.
-  const clientId = session?.profile ? profileClient : session?.api ? apiClient : settings.clientId;
-  if (!clientId) {
-    cookie.write();
-    return redirect();
-  }
+  const playerClient = env.SUNO_PREVIEW_PLAYER_CLIENT_ID;
+  const json = (status,data) => end(status,JSON.stringify(data),'application/json');
   const html = (data,notice,login) => end(200,page(data,notice,{nonce:style,...login}),'text/html');
   if (get && params.get('result') === 'report') {
     if (!session?.testReport) return end(410,'Rapporten har tagits bort eller gått ut.');
     cookie.write();
     return html({testReport:session.testReport});
-  }
-  if (get && params.get('result') === 'once') {
-    if (!session?.onceResult) return end(410,'Testresultatet har tagits bort eller gått ut.');
-    cookie.write();
-    return html({onceResult:session.onceResult});
-  }
-  const reveal = !get && params.get('action') === 'reveal';
-  if (reveal || (get && params.get('result') === 'diagnose')) {
-    const diagnosis = session?.diagnosis;
-    if (!diagnosis || (reveal && !diagnosis.word)) {
-      return end(410,'Felsökningsuppgifterna har tagits bort eller gått ut.');
-    }
-    const {word,...report} = diagnosis;
-    if (reveal || !word) cookie.write();
-    return html({report,wordLength:word?.length,privateWord:reveal ? word : undefined});
   }
   if (get && ['code','state','error'].some(field => params.has(field))) {
     res.setHeader('Referrer-Policy','no-referrer');
@@ -155,105 +110,93 @@ export async function preview(req, res, env = process.env) {
         params.getAll('code').length > 1 || params.get('state') !== session.state) {
       return end(400,'Inloggningen är ogiltig eller har gått ut. Öppna /api/suno igen.');
     }
-    const sha = env.VERCEL_GIT_COMMIT_SHA;
-    const build = /^[a-f0-9]{40}$/.test(sha) ? sha.slice(0,7) : 'okänd';
+    cookie.write();
     if (session.report && session.once && session.api && session.libraryOnly) {
-      const testReport=await runReport(clientId,session,params,callback,build);
+      const clientId = session.profile ? profileClient : apiClient;
+      if (!clientId) return end(503);
+      const sha = env.VERCEL_GIT_COMMIT_SHA;
+      const build = /^[a-f0-9]{40}$/.test(sha) ? sha.slice(0,7) : 'okänd';
+      const testReport = await runReport(clientId,session,params,callback,build);
       cookie.write({testReport,expires:Date.now()+60000});
       return redirect(path+'?result=report');
     }
+    if (!session.player || !playerClient) return end(400);
     let grant;
     try {
-      grant = await exchange(clientId,session,params,undefined,callback,readOnce);
-      if (grant.once) {
-        cookie.write({onceResult:grant.once,expires:Date.now()+60000});
-        return redirect(path+'?result=once');
-      }
-      if (grant.diagnosis) {
-        cookie.write({diagnosis:{...grant.diagnosis,build},expires:Date.now()+60000});
-        return redirect(path+'?result=diagnose');
-      }
-      cookie.write({grant,api:session.api,libraryOnly:session.libraryOnly,expires:grant.expires});
-      return redirect();
+      grant = await exchange(playerClient,session,params,undefined,callback);
+      cookie.write({grant,player:true,expires:grant.expires});
+      return redirect('/#suno');
     } catch (error) {
       if (error instanceof ScopeError) {
-        // Ersätt inloggningsförsöket med en kortlivad felrapport utan token.
-        const {issue,revokeFailed,details} = error;
-        cookie.write({failure:{issue,revokeFailed,details},expires:Date.now()+60000});
+        cookie.write({failure:scopeNotice(error.issue,error.revokeFailed),expires:Date.now()+60000});
         return redirect(path+'?failed=scope');
       }
-      cookie.write();
-      if (grant?.token) await revoke(clientId,grant.token).catch(()=>{});
-      const mode = session.once ? 'once' : session.diagnose ? 'diagnose' : session.libraryOnly ? 'library' : session.api ? 'api' : '';
-      return redirect(path+'?failed=1'+(mode?'&mode='+mode:''));
+      if (grant) {
+        const failed = await revokeGrant(playerClient,grant);
+        cookie.write({failure:'Sessionen kunde inte sparas. Felkod SESSION.'+
+          (failed?' Kontrollera åtkomsten hos Suno.':''),expires:Date.now()+60000});
+      }
+      return redirect(path+'?failed=1');
     }
-  }
-  const profile = get ? params.get('mode') === 'profile' : params.get('action') === 'allow-profile';
-  const report = profile || (get ? params.get('mode') === 'report' : params.get('action') === 'allow-report');
-  if (report || params.get('action') === 'allow-once' || (get && params.get('mode') === 'once')) {
-    const testClient = profile ? profileClient : apiClient;
-    if (!testClient) return end(503,'Lästestet är inte konfigurerat.');
-    if (session?.grant) return end(409,'Koppla från den aktiva Suno-sessionen före engångstestet.');
-    if (get) return html({onceConsent:true,reportMode:report,profile},params.has('failed')?'Anslutningen avbröts.':'');
-    // Samma ursprung kontrolleras för alla POST-anrop. Returadressen kan inte aktivera valet.
-    const {url,...pending} = begin(testClient,callback,{api:true,libraryOnly:true,profile});
-    cookie.write({...pending,once:true,report,expires:Date.now()+600000});
-    return html(null,'',{url,once:true,reportMode:report,profile});
-  }
-  if (!session?.grant) {
-    if (!get) return redirect();
-    if (session?.failure) {
-      const {issue,revokeFailed,details} = session.failure;
-      cookie.write();
-      return html({blocked:true,details},scopeNotice(issue,revokeFailed));
-    }
-    if (/^scope(?:-[A-Z]+(?:-REVOKE)?)?$/.test(params.get('failed'))) {
-      return html({blocked:true},'Behörighetskontrollen stoppade anslutningen. Detaljerna har tagits bort.');
-    }
-    const diagnose = params.get('mode') === 'diagnose';
-    const libraryOnly = diagnose || params.get('mode') === 'library';
-    if (libraryOnly && !apiClient) return end(503,'Lästestet är inte konfigurerat.');
-    const api = libraryOnly || (!!apiClient && params.get('mode') === 'api');
-    const {url,...pending} = begin(api ? apiClient : settings.clientId,callback,{api,libraryOnly});
-    cookie.write({...pending,diagnose,expires:Date.now()+600000});
-    const notice = params.has('failed') ? 'Kunde inte ansluta till Suno. Försök igen.' : '';
-    return html(null,notice,{url,api,libraryOnly,diagnose});
   }
   const action = get ? '' : params.get('action');
-  if (get && (params.get('mode') === 'diagnose' || (params.get('mode') === 'library' && !session.libraryOnly))) {
-    return end(409,'En annan Suno-session är aktiv. Öppna /api/suno och koppla från innan du testar låtlistan.');
+  const profile = get ? params.get('mode') === 'profile' : action === 'allow-profile';
+  if (profile || (get ? params.get('mode') === 'report' : action === 'allow-report')) {
+    const clientId = profile ? profileClient : apiClient;
+    if (!clientId) return end(503,'Lästestet är inte konfigurerat.');
+    if (session?.grant) return end(409,'Koppla från den aktiva Suno-sessionen före testet.');
+    if (get) return html({reportMode:true,profile});
+    const {url,...pending} = begin(clientId,callback,{api:true,libraryOnly:true,profile});
+    cookie.write({...pending,once:true,report:true,expires:Date.now()+600000});
+    return html(null,'',{url,once:true,profile});
   }
-  const switchToApi = action === 'api' && apiClient && !session.api;
-  if (action === 'logout' || switchToApi) {
+  if (!playerClient) return end(503,'Spelaren saknar Suno-konfiguration.');
+  const connected = session?.player && session.grant;
+  if (get) {
+    if (connected) return redirect('/#suno');
+    if (session?.failure) {
+      cookie.write();
+      return html({blocked:true},session.failure);
+    }
+    return html(null,params.has('failed')?'Kunde inte ansluta till Suno. Försök igen.':'');
+  }
+  if (action === 'allow-player' && !connected) {
+    const {url,...pending} = begin(playerClient,callback,{player:true});
+    cookie.write({...pending,expires:Date.now()+600000});
+    return html(null,'',{url});
+  }
+  if (!connected) return json(401,{error:'Anslut till Suno igen.'});
+  if (action === 'logout') {
     cookie.write();
-    try { await revoke(clientId,session.grant.token); }
-    catch { return end(502,'Utloggad här. Kontrollera åtkomsten i Suno.'); }
-    return redirect(switchToApi ? path+'?mode=api' : session.libraryOnly ? path+'?mode=library' : path);
+    const failed = await revokeGrant(playerClient,session.grant);
+    return json(200,{failed});
   }
-  if (!get && !['first','next','check'].includes(action)) return end(400);
-  if (action === 'check' && !session.grant.download) return end(403);
-  if (action === 'first') {
-    cookie.write({...session,cursor:undefined});
-    return redirect();
-  }
+  if (!['list','first','next','audio'].includes(action)) return end(400);
+  const audio = action === 'audio';
   try {
-    const client = await connect(session.grant);
-    const {songs,next} = await client.list(session.cursor);
+    const signal = AbortSignal.timeout(audio ? 70000 : 25000);
+    const client = await connect(session.grant,(url,body,headers)=>post(url,body,headers,signal));
+    let cursor = action === 'first' ? undefined : session.cursor;
+    let result = await client.list(cursor);
     if (action === 'next') {
-      if (!next) return end(409,'Sidan saknas. Läs in biblioteket igen.');
-      cookie.write({...session,cursor:next});
-      return redirect();
+      cursor = result.next;
+      if (!cursor) return json(409,{error:'Sidan saknas. Läs in biblioteket igen.'});
+      result = await client.list(cursor);
     }
-    let notice;
-    if (action === 'check') {
-      const song = songs.find(item => ref(item) === params.get('ref'));
-      if (!client.canCheck || !song) return end(409,'Låten kan inte kontrolleras. Läs in biblioteket igen.');
-      try { song.status = await client.check(song.id); }
-      catch (error) { notice = problem(error,true); }
+    if (audio) {
+      const song = result.songs.find(item => ref(item) === params.get('ref'));
+      if (!song) return json(409,{error:'Låten saknas på sidan. Uppdatera listan.'});
+      const {url,status} = await client.prepare(song.id);
+      if (!url) return json(409,{error:status+'. Ingen MP3 hämtades.'});
+      const error = await streamMp3(url,res);
+      if (error) return json(502,{error:'Kunde inte hämta ljudet. Felkod '+error+'.'});
+      return;
     }
-    return html({client,songs,next,page:!!session.cursor,action:actionFor(songs)},notice);
+    if (cursor !== session.cursor) cookie.write({...session,cursor});
+    return json(200,{songs:result.songs.map(song=>({ref:ref(song),title:song.title})),
+      next:!!result.next,page:!!cursor});
   } catch (error) {
-    const offerApi = apiClient && !session.api && failureCode(error) === 'INIT-HTTP-401';
-    return html({failed:true,offerApi,page:!!session.cursor,action:actionFor([])},problem(error,false,session));
+    if (res.headersSent) return res.destroy();
+    return json(502,{error:problem(error,audio)});
   }
 }

@@ -6,6 +6,7 @@ const name = 'SUNO_PREVIEW_CONFIG';
 
 function api(path, body) {
   const args = ['api',path,'--scope','visegue'];
+  if (process.env.LUMELO_VERCEL_CONFIG) args.unshift('--global-config',process.env.LUMELO_VERCEL_CONFIG);
   if (body) args.push('-X','POST','--input','-','-H','Content-Type: application/json');
   const output = execFileSync('vercel',args,{input:JSON.stringify(body),stdio:'pipe'});
   const data = JSON.parse(output);
@@ -14,7 +15,7 @@ function api(path, body) {
 }
 
 export async function setup(host, sha, request = api, enroll = register, mode = 'standard') {
-  if (!['standard','--api-test','--profile-test'].includes(mode)) throw new Error();
+  if (!['standard','--api-test','--profile-test','--player'].includes(mode)) throw new Error();
   if (!/^lumelo-git-feat-suno-[a-z0-9-]+\.vercel\.app$/.test(host)) throw new Error();
   const deployment = request('/v13/deployments/'+host);
   if (deployment.name !== 'lumelo' || deployment.readyState !== 'READY' ||
@@ -24,10 +25,11 @@ export async function setup(host, sha, request = api, enroll = register, mode = 
       deployment.meta.githubCommitRepo?.toLowerCase() !== 'lumelo' ||
       !deployment.alias?.includes(host)) throw new Error();
   const project = '/v10/projects/'+encodeURIComponent(deployment.projectId)+'/env';
+  const player = mode === '--player';
   const profile = mode === '--profile-test';
-  const clientId = await enroll(undefined,'https://'+host+'/api/suno',{api:mode!=='standard',profile});
+  const clientId = await enroll(undefined,'https://'+host+'/api/suno',{api:mode!=='standard',profile,player});
   if (mode!=='standard') {
-    const key = profile ? 'SUNO_PREVIEW_PROFILE_CLIENT_ID' : 'SUNO_PREVIEW_API_CLIENT_ID';
+    const key = player ? 'SUNO_PREVIEW_PLAYER_CLIENT_ID' : profile ? 'SUNO_PREVIEW_PROFILE_CLIENT_ID' : 'SUNO_PREVIEW_API_CLIENT_ID';
     request(project,{key,type:'sensitive',target:['preview'],
       gitBranch:branch,value:clientId});
     return;

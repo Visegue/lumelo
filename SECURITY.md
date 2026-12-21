@@ -5,3 +5,5 @@ Rapportera misstänkta sårbarheter privat via [GitHub Security Advisories](http
 Vi tar emot rapporter för den senaste versionen på `main`. Publicera inga detaljer i ett öppet ärende innan sårbarheten har hanterats.
 
 Lumelo analyserar musik på din enhet. Vald bana, färgtema och egna färger kan sparas lokalt i webbläsaren.
+
+I förhandsvisningen på `feat/suno` passerar Sunos låtlista och vald MP3 Lumelos server. Lokala filer stannar på enheten. Dela bara felkoden vid problem, aldrig kakor, låttitlar eller länkar från inloggningen.

@@ -4,7 +4,8 @@ export const origin = 'http://127.0.0.1:8174';
 export const resource = 'https://api.suno.com/mcp';
 const issuer = 'https://studio-api-prod.suno.com/api/v2/external/oauth';
 const redirect = origin + '/callback';
-export function requestedScope({api,libraryOnly,profile}) {
+export function requestedScope({api,libraryOnly,profile,player}) {
+  if (player) return 'api:v0 library:read profile:read download';
   if (profile) return 'api:v0 library:read profile:read';
   return (api ? 'api:v0 ' : '') + 'library:read' + (libraryOnly ? '' : ' download');
 }
@@ -27,34 +28,34 @@ export async function post(url, body, headers, signal) {
 }
 
 // Publik klient med PKCE. Inga klienthemligheter på disk.
-export async function register(send = post, callback = redirect, {api=false,profile=false} = {}) {
+export async function register(send = post, callback = redirect, {api=false,profile=false,player=false} = {}) {
   const res = await send(issuer + '/register/', JSON.stringify({
-    client_name: profile ? 'Lumelo Preview Profile' : api ? 'Lumelo Preview API' : callback === redirect ? 'Lumelo Local' : 'Lumelo Preview',
+    client_name: player ? 'Lumelo Preview Player' : profile ? 'Lumelo Preview Profile' : api ? 'Lumelo Preview API' : callback === redirect ? 'Lumelo Local' : 'Lumelo Preview',
     redirect_uris: [callback],
     grant_types: ['authorization_code'], response_types: ['code'],
-    token_endpoint_auth_method: 'none', scope: requestedScope({api,profile}),
+    token_endpoint_auth_method: 'none', scope: requestedScope({api,profile,player}),
   }));
   const info = await res.json();
   if (!info.client_id || info.client_secret) throw new Error('Ogiltig klienttyp');
   return info.client_id;
 }
 
-export function begin(clientId, callback = redirect, {api=false,libraryOnly=false,profile=false} = {}) {
+export function begin(clientId, callback = redirect, {api=false,libraryOnly=false,profile=false,player=false} = {}) {
   const state = nonce(), verifier = nonce();
   const url = new URL(issuer + '/authorize/');
   url.search = new URLSearchParams({
-    response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope: requestedScope({api,libraryOnly,profile}), resource,
+    response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope: requestedScope({api,libraryOnly,profile,player}), resource,
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
   }).toString().replaceAll('+','%20');
-  return {state, verifier, api, libraryOnly, profile, url: url.href};
+  return {state, verifier, api, libraryOnly, profile, player, url: url.href};
 }
 
 // Enbart lokala koder får följa med till felsidan. Visa aldrig råa svar.
 const scopeIssues = new Map([
   ['FORMAT','Suno skickade behörigheter i ett format som Lumelo inte kan läsa.'],
   ['READ','Behörigheten att läsa låtlistan saknas.'],
-  ['REQUIRED','Suno bekräftade inte alla begärda behörigheter för engångstestet.'],
+  ['REQUIRED','Suno bekräftade inte alla begärda behörigheter för anslutningen.'],
   ['VISUALS','Suno lade till visuals. Lumelo har inte begärt den behörigheten.'],
   ['CREDITS','Suno angav rätt att spendera krediter.'],
   ['WRITE','Suno angav rätt att ändra biblioteket.'],
@@ -78,62 +79,6 @@ export const publicNames = [
   'create:generate','create:upload','create:playback','catalog:read','catalog:sync',
   'catalog:link','studio:write','telemetry:write','session:create',
 ];
-
-// Bygg bara etiketter av kända ord. Detta påverkar aldrig scopeProblem.
-const labelWords = new Set([
-  ...publicNames.flatMap(name => name.split(/[:_-]/)),
-  'openid','email','address','phone','mcp','suno','user','account','basic','public',
-  'default','private','all','tools','use','list','audio','songs','song','clips','clip',
-  'tracks','track','playlists','playlist','play','stream','permissions','manage','*',
-]);
-
-function extraLabel(name) {
-  if (name.length > 36 || !/^[a-z0-9*]+(?:[:._-][a-z0-9*]+){0,3}$/.test(name)) return;
-  const parts = name.split(/([:._-])/);
-  if (!parts.some(part => labelWords.has(part))) return;
-  return parts.map((part,i) => i%2 || labelWords.has(part) || /^v[0-9]{1,2}$/.test(part)
-    ? part : '…').join('');
-}
-
-// Den delbara rapporten innehåller bara en fast beskrivning av dolda värden.
-function hiddenFormat(name) {
-  if (name === resource || name === resource+'/') return 'Sunos MCP-adress';
-  if (/^https?:\/\//i.test(name)) return 'Annan webbadress';
-  if (publicNames.includes(name.toLowerCase())) return 'Avvikande stora och små bokstäver';
-  if (/%[0-9a-f]{2}/i.test(name)) return 'Procentkodat värde';
-  if (/^[a-z]+$/i.test(name)) return 'Enskilt ord';
-  if (/^[a-z]+([:._-][a-z]+)+$/i.test(name)) return 'Sammansatt namn';
-  if (/^[^a-z0-9]+$/i.test(name)) return 'Enbart specialtecken';
-  return 'Annat format';
-}
-
-function scopeDetails(allowed, scopes, secrets) {
-  const reported = publicNames.filter(name => scopes.includes(name));
-  const extra = [];
-  let hidden = 0, format;
-  for (const name of new Set(scopes)) {
-    if (publicNames.includes(name)) continue;
-    const label = extraLabel(name);
-    if (!label || extra.length >= 6 ||
-        secrets.some(value => typeof value === 'string' && value.trim() === name)) {
-      hidden++;
-      if (hidden === 1) format = hiddenFormat(name);
-    } else {
-      extra.push(label);
-    }
-  }
-  return {requested:allowed,reported,extra,hidden,format:hidden === 1 ? format : undefined};
-}
-
-// Separat från rapporten. Granska högst ett kort ord från scope, aldrig hela svaret.
-function diagnosticWord(scopes, allowed, secrets) {
-  const extra = [...new Set(scopes.filter(name => !allowed.includes(name)))];
-  const word = extra[0];
-  if (extra.length !== 1 || !/^[a-z]{1,32}$/i.test(word) || extraLabel(word)) return;
-  if (secrets.some(value => typeof value === 'string' &&
-      value.trim().toLowerCase() === word.toLowerCase())) return;
-  return word;
-}
 
 export class ScopeError extends Error {
   constructor(issue, revokeFailed, details) {
@@ -197,36 +142,31 @@ export async function exchange(clientId, pending, params, send = post, callback 
   }
   const allowed = requestedScope(pending).split(' ');
   const scopes = readScopes(grant.scope,allowed);
-  // Bara det uttryckliga engångsvalet får hantera visuals. Inget sådant
-  // svar får bli en session eller skickas till den vanliga biblioteksvyn.
-  const once = pending.once === true && pending.api && pending.libraryOnly && !pending.diagnose;
-  let issue = scopeProblem(scopes,once ? [...allowed,'visuals'] : allowed);
-  if (pending.profile && !(once && pending.report)) issue = 'PROFILE';
-  if (once && !issue && (grant.scope === undefined || !allowed.every(name=>scopes.includes(name)))) issue = 'REQUIRED';
-  if (issue || pending.diagnose || once) {
+  // Bara ett uttryckligt val före OAuth får tillåta Sunos tillägg visuals.
+  const once = pending.once === true && pending.report && pending.api && pending.libraryOnly;
+  const player = pending.player === true && !once;
+  let issue = scopeProblem(scopes,once || player ? [...allowed,'visuals'] : allowed);
+  if (pending.profile && !once) issue = 'PROFILE';
+  if ((once || player) && !issue && (grant.scope === undefined || !allowed.every(name=>scopes.includes(name)))) {
+    issue = 'REQUIRED';
+  }
+  const refresh = typeof grant.refresh_token === 'string' && grant.refresh_token || undefined;
+  if (issue || once) {
     let result;
-    if (once && !issue) {
+    if (!issue) {
       try { result = await readOnce(grant.access_token.trim()); }
       catch { result = {error:'UNEXPECTED'}; }
     }
-    const attempts = [revoke(clientId,grant.access_token,send)];
-    if (typeof grant.refresh_token === 'string' && grant.refresh_token) {
-      attempts.push(revoke(clientId,grant.refresh_token,send,'refresh_token'));
-    }
-    const results = await Promise.allSettled(attempts);
-    const revokeFailed = results.some(r => r.status === 'rejected');
-    if (once && !issue) return {once:{...result,visuals:scopes.includes('visuals'),revokeFailed}};
-    const secrets = [grant.access_token,grant.refresh_token,grant.id_token,code,
-      pending.verifier,pending.state,clientId];
-    const details = scopes && grant.scope !== undefined ? scopeDetails(allowed,scopes,secrets) : undefined;
-    if (pending.diagnose) {
-      const type = grant.scope === undefined ? 'utelämnat' : !scopes ? 'ogiltigt' :
-        Array.isArray(grant.scope) ? 'lista' : 'text';
-      const word = issue === 'EXTRA' && !revokeFailed ? diagnosticWord(scopes,allowed,secrets) : undefined;
-      return {diagnosis:{issue:issue || 'OK',revokeFailed,details,type,word}};
-    }
+    const revokeFailed = await revokeGrant(clientId,{token:grant.access_token,refresh},send);
+    if (!issue) return {once:{...result,visuals:scopes.includes('visuals'),revokeFailed}};
+    const details = scopes && grant.scope !== undefined ? {
+      reported:publicNames.filter(name=>scopes.includes(name)),
+      hidden:scopes.some(name=>!publicNames.includes(name)),
+    } : undefined;
     throw new ScopeError(issue,revokeFailed,details);
   }
+  if (player) return {token:grant.access_token.trim(),refresh,download:true,
+    expires:Date.now()+Math.min(900,Number(grant.expires_in) || 900)*1000};
   return {token: grant.access_token.trim(), apiGranted: grant.scope == null ? undefined : scopes.includes('api:v0'),
     download: scopes.includes('download'),
     expires: Date.now() + Math.min(900, Number(grant.expires_in) || 900) * 1000};
@@ -237,4 +177,11 @@ export async function revoke(clientId, token, send = post, hint = 'access_token'
     client_id: clientId, token, token_type_hint: hint,
   }), form);
   await res.body?.cancel();
+}
+
+// Refresh-token används bara för att återkalla åtkomsten.
+export async function revokeGrant(clientId, grant, send = post) {
+  const calls = [revoke(clientId,grant.token,send)];
+  if (grant.refresh) calls.push(revoke(clientId,grant.refresh,send,'refresh_token'));
+  return (await Promise.allSettled(calls)).some(r=>r.status === 'rejected');
 }

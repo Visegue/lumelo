@@ -1,0 +1,24 @@
+#suno{gap:0;color:#a6f8ee;border-color:#76ede63d;white-space:pre}
+#suno:hover{background:#1c313d}
+#sunoLibrary{color:#f9f8ff;background:linear-gradient(150deg,#211b3c,#10101e 60%);width:min(94vw,560px);
+ max-height:88dvh;border:1px solid #ffffff25;border-radius:26px;padding:clamp(16px,4vw,28px);box-shadow:0 24px 80px #0009}
+#sunoLibrary[open]{display:flex;flex-direction:column;gap:14px}
+#sunoLibrary::backdrop{background:#040412bf;backdrop-filter:blur(8px)}
+#sunoLibrary :is(div,li,footer){display:flex;align-items:center;justify-content:space-between;gap:10px}
+#sunoLibrary h2{margin:0;font-size:clamp(18px,4vw,24px);letter-spacing:-.6px}
+#sunoLibrary p{margin:0;color:#cfcae6;line-height:1.55}
+#sunoLibrary output{color:#95efe6;line-height:1.45;user-select:text}
+#sunoLibrary output:empty{display:none}
+#sunoLibrary ol{padding:0 5px;margin:0;overflow:auto;overscroll-behavior:contain}
+#sunoLibrary li{padding:12px 0;border-top:1px solid var(--edge)}
+#sunoLibrary strong{overflow-wrap:anywhere;line-height:1.4;font-weight:550}
+#sunoLibrary footer{flex-wrap:wrap;justify-content:flex-start}
+#sunoLibrary button{padding:0 12px;height:38px;font-size:13px}
+#sunoLibrary button:disabled{opacity:.55;cursor:wait}
+@media(max-width:1190px){#suno span{display:none}#suno{height:38px;padding:0 10px;font-size:13px}}
+@media(min-width:801px) and (max-width:1060px),(max-height:500px) and (orientation:landscape){
+ .switches{left:37%}.actions{gap:4px}#choose{padding:0 12px}
+}
+@media(max-width:930px) and (min-width:801px),(max-width:435px){.brand{font-size:0;gap:0}}
+@media(max-width:360px){#choose svg{display:none}.actions .icon{width:32px}}
+@media(max-height:500px){#sunoLibrary p{display:none}#sunoLibrary[open]{gap:6px;padding:12px 18px}}

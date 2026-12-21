@@ -26,10 +26,13 @@ function block(open, close) {
 const styles = block('<style>', '</style>');
 const analysis = block('<script id="analysis">', '</script>');
 const app = block('<script>', '</script>');
-const css = await asset('style', 'css', styles);
+const player = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'feat/suno';
+const extra = name => readFile(new URL('../suno/player.'+name,import.meta.url),'utf8');
+const css = await asset('style', 'css', player ? styles + await extra('css') : styles);
 const worker = await asset('analysis', 'js', analysis);
-const main = await asset('lumelo', 'js', app);
+const main = await asset('lumelo', 'js', player ? app + '\n' + await extra('js') : app);
 const html = source
+  .replace('<head>',player ? '<head>' : `<head>\n<meta http-equiv="Content-Security-Policy" content="connect-src 'none'">`)
   .replace('<style>' + styles + '</style>', '<link rel="stylesheet" href="/' + css + '">')
   .replace('<script id="analysis">' + analysis + '</script>', '<script id="analysis" src="/' + worker + '"></script>')
   .replace('<script>' + app + '</script>', '<script src="/' + main + '"></script>');

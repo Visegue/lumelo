@@ -210,7 +210,7 @@ export async function runReport(clientId,session,params,callback,build) {
     if (error instanceof ScopeError) {
       outcome=error.message;
       if (error.details) {
-        scope=error.details.reported.join(' ')+(error.details.hidden || error.details.extra.length?' + okänt':'');
+        scope=error.details.reported.join(' ')+(error.details.hidden?' + okänt':'');
       }
     } else {
       const status = /^HTTP ([1-5]\d\d)$/.exec(error.message)?.[1];

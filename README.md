@@ -2,7 +2,7 @@
 
 Lumelo gör en kulbana av en låt. En glaskula studsar i takt med musiken och lämnar ett ljusspår efter sig. Varje träff får en tangent, trumma eller kristall att lysa upp i mörkret.
 
-Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren utan installation, byggsteg, externa bibliotek eller konto.
+Grundspelaren finns i [index.html](index.html). Den körs lokalt i webbläsaren utan installation, byggsteg, externa bibliotek eller konto.
 
 ![Rendering av en glaskula som studsar mellan tangenter i neonljus](docs/lumelo.png)
 
@@ -15,7 +15,7 @@ Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren uta
 3. Klicka på **Välj låt** eller dra en ljudfil till fönstret. Uppspelningen börjar när analysen är klar. Prova MP3 eller WAV först. Stöd för andra format, till exempel M4A, FLAC och Ogg, beror på webbläsarens ljudavkodare.
 4. Öppna **Tangenter** för att byta till **Trummor** eller **Kristaller**. Öppna **Neon** för att välja **Norrsken**, **Solnedgång**, **Pastell** eller fyra egna färger. Du kan byta både bana och färger under uppspelningen.
 
-Använd ljudfiler på högst 128 MiB och 15 minuter. Appen läser ljudet i minnet på enheten. Den skickar inte låten till någon server. Om webbläsaren tillåter lokal lagring sparas vald bana, tema och egna färger i `localStorage` under nyckeln `lumelo.1`. När du öppnar appen igen behöver du välja ljudfilen på nytt.
+Använd ljudfiler på högst 128 MiB och 15 minuter. Lokala filer läses i minnet på enheten och skickas aldrig till en server. Om webbläsaren tillåter lokal lagring sparas vald bana, tema och egna färger i `localStorage` under nyckeln `lumelo.1`. När du öppnar appen igen behöver du välja ljudfilen på nytt.
 
 ### Välj vad kulan följer
 
@@ -83,7 +83,7 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 
 ## Suno
 
-[Prova Suno lokalt eller i Vercel Preview](suno/README.md) för att testa inloggning, låtlista och MP3-behörighet.
+I [förhandsvisningen på feat/suno](suno/README.md) kan du välja **Anslut Suno** och sedan **Spela MP3**. Ljudet strömmas via Lumelos server och analyseras i webbläsaren. Importen avbryts om Suno kräver en kredit.
 
 ## Utveckling och testning
 

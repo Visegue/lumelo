@@ -40,6 +40,9 @@ function payload(result, stage) {
     try { values.push(JSON.parse(block.text)); } catch { /* Förklarande text. */ }
   }
   const objects = values.filter(v => v && typeof v === 'object');
+  if (stage === 'MP3' && objects.some(v=>v.status === 'requires_credit' || v.reason === 'requires_credit' || v.requires_credit)) {
+    return {status:'requires_credit'};
+  }
   if (result.isError) {
     const error = objects.find(v => v.reason || v.code);
     if (stage === 'MP3' && error?.reason) return {reason:error.reason,error:true};
@@ -50,7 +53,7 @@ function payload(result, stage) {
   }
   const data = stage === 'LIST' || stage === 'LIKED'
     ? objects.find(v => Array.isArray(v.items ?? v.clips))
-    : objects.find(v => v.status || v.reason || v.url || v.error);
+    : objects.find(v => v.status || v.reason || v.url || v.requires_credit || v.error);
   if (!data) throw new SunoError(stage,'FORMAT');
   return data;
 }
@@ -120,6 +123,22 @@ export async function connect(grant, send = post, observe) {
     return payload(result,stage);
   }
 
+  async function prepare(id) {
+    if (!grant.download || !await allowsCheck()) throw new SunoError('TOOLS','UNAVAILABLE');
+    const data = await call('MP3','audio-download',{id,format:'mp3',confirm:false});
+    if (data.status === 'requires_credit') {
+      return {status:'Kräver en nedladdningskredit'};
+    }
+    if (data.reason === 'quota_exhausted') return {status:'Kvoten är slut'};
+    if (data.reason === 'plan_required') return {status:'Kräver annan plan'};
+    if (data.reason === 'no_permission') return {status:'Åtkomst saknas'};
+    if (data.status === 'processing') return {status:'Bearbetas av Suno'};
+    if (!data.error && !data.reason && typeof data.url === 'string' && data.url.startsWith('https://')) {
+      return {status:'MP3 tillgänglig',url:data.url};
+    }
+    return {status:'Kunde inte avgöra behörigheten'};
+  }
+
   return {
     canCheck: !!grant.download,
     catalogPage,
@@ -135,19 +154,7 @@ export async function connect(grant, send = post, observe) {
       if (items.length && !songs.length) throw new SunoError('LIST','FORMAT');
       return {songs, next: data.next_cursor || undefined};
     },
-    async check(id) {
-      if (!grant.download || !await allowsCheck()) throw new SunoError('TOOLS','UNAVAILABLE');
-      // Kontrollera en vald låt. Hämta aldrig filen eller godkänn en kredit.
-      const data = await call('MP3','audio-download', {id, format: 'mp3', confirm: false});
-      if (data.status === 'requires_credit') return 'Kräver en nedladdningskredit';
-      if (data.reason === 'quota_exhausted') return 'Kvoten är slut';
-      if (data.reason === 'plan_required') return 'Kräver annan plan';
-      if (data.reason === 'no_permission') return 'Åtkomst saknas';
-      if (data.status === 'processing') return 'Bearbetas av Suno';
-      if (!data.error && typeof data.url === 'string' && data.url.startsWith('https://')) {
-        return 'MP3 tillgänglig';
-      }
-      return 'Kunde inte avgöra behörigheten';
-    },
+    prepare,
+    async check(id) { return (await prepare(id)).status; },
   };
 }

@@ -4,41 +4,6 @@ function button(path, title, secondary = false) {
   return `<form method="post" action="${path}"><button class="${secondary?'secondary':''}">${title}</button></form>`;
 }
 
-function scopeComparison({requested,reported,extra=[],hidden,format}) {
-  const list = names => names.map(name => `<code>${escape(name)}</code>`).join(' ');
-  const unexpected = [...reported.filter(name => !requested.includes(name)),...extra];
-  const masked = hidden > 1 ? hidden+' dolda värden' : 'Okänt värde dolt';
-  return `<div class="scopes">
-    <div><strong>Lumelo begärde</strong>${list(requested)}</div>
-    <div><strong>Suno rapporterade</strong>${list(reported.filter(name => requested.includes(name))) || 'Inga av de begärda'}</div>
-    ${unexpected.length || hidden ? `<div class="extra"><strong>Utöver begäran</strong>
-      ${list(unexpected)}
-      ${hidden ? `<em>${masked}${format ? ' · '+escape(format) : ''}</em>` : ''}</div>` : ''}
-  </div>`;
-}
-
-function diagnosis({report,wordLength,privateWord}) {
-  const {issue,details,type,revokeFailed,build} = report;
-  const code = 'OAUTH-SCOPE-'+issue+(revokeFailed?'-REVOKE':'');
-  const lines = [
-    'Lumelo '+build+' · '+code,
-    'Begärt: api:v0 library:read',
-    'Svar ('+type+'): '+(type === 'utelämnat' ? 'inga uttryckliga namn' : details?.reported.join(' ') || 'inga kända namn'),
-    'Utöver begäran: '+(details ? details.extra.length+details.hidden+
-      details.reported.filter(name => !details.requested.includes(name)).length : 'okänt'),
-    wordLength ? 'Dolt ord: '+wordLength+' bokstäver' : details?.format,
-    'Återkallning: '+(revokeFailed?'kunde inte bekräftas':'begäran mottagen'),
-  ];
-  return `<h1>${issue === 'OK'?'Behörighetskontrollen gick igenom':'Anslutningen stoppades'}</h1>
-    <p>Lumelo har inte öppnat biblioteket.${revokeFailed?' Kontrollera åtkomsten hos Suno.':''}</p>
-    ${privateWord ? `<aside>Privat värde · <code>${escape(privateWord)}</code><br>Dela bara ordet om du känner igen det som en behörighet.</aside>` :
-      wordLength ? `<p>Du kan granska ordet i upp till en minut efter inloggningen. Det visas separat från rapporten.</p>
-        ${button('/api/suno?action=reveal','Visa ordet')}` : ''}
-    <h2>Rapport att dela</h2>
-    <pre tabindex="0">${escape(lines.filter(Boolean).join('\n'))}</pre>
-    <small>Markera och kopiera rapporten. Den innehåller inga inloggningsuppgifter eller låttitlar.</small>`;
-}
-
 function onceTest(session, preview) {
   if (session?.testReport) {
     const {summary,warning,lines}=session.testReport;
@@ -58,36 +23,14 @@ function onceTest(session, preview) {
     ${session.profile ? button('/api/suno?action=allow-profile','Tillåt profilläsning och visuals för testet') :
       button('/api/suno?action=allow-report','Tillåt visuals för felsökningen')}
     <footer><a class="secondary" href="/">Avstå och öppna spelaren</a></footer>`;
-  if (session?.onceConsent) return `
-    <h1>Testa låtlistan en gång</h1>
-    <p>Lumelo begär <code>api:v0</code> och <code>library:read</code>. Suno har även skickat <code>visuals</code>. Vi vet inte exakt vilken åtkomst det ger.</p>
-    <p>Om du tillåter det kan Lumelo använda ett svar med just det tillägget för att visa upp till fem låttitlar. Testet använder inga bild-, video- eller nedladdningsverktyg.</p>
-    <p>Lumelo försöker återkalla åtkomsten direkt efter försöket. Ingen inloggning sparas.</p>
-    ${button('/api/suno?action=allow-once','Tillåt visuals för ett lästest')}
-    <footer><a class="secondary" href="/">Avstå och öppna spelaren</a></footer>`;
-  if (preview?.once) return `
-    <h1>${preview.reportMode?'Felsök Suno i ett svep':'Engångstest av låtlistan'}</h1>
-    <p>Du har valt att tillåta ${preview.profile?'<code>profile:read</code> och ':''}<code>visuals</code> för ett lästest. Avbryt om Suno ber om fler behörigheter, till exempel att ändra biblioteket eller spendera krediter.</p>
+  return `
+    <h1>Felsök Suno i ett svep</h1>
+    <p>Du har valt att tillåta ${preview.profile?'<code>profile:read</code> och ':''}<code>visuals</code> för ett lästest.</p>
     <a href="${escape(preview.url)}" rel="noreferrer">Fortsätt till Suno →</a>`;
-  const {titles,error,visuals,revokeFailed} = session.onceResult;
-  return `<h1>${error?'Kunde inte läsa låtlistan':'Låtlistan kunde läsas'}</h1>
-    ${error?`<aside>Felkod ${escape(error)}</aside>`:titles.length?
-      `<ol>${titles.map(title=>`<li>${escape(title)}</li>`).join('')}</ol>`:'<p>Listan var tom.</p>'}
-    <p>Suno rapporterade ${visuals?'även <code>visuals</code>':'bara de begärda behörigheterna'}. Ingen inloggning sparades.</p>
-    ${revokeFailed?'<aside>Återkallningen kunde inte bekräftas. Kontrollera åtkomsten hos Suno.</aside>':'<p>Suno tog emot begäran om återkallning.</p>'}
-    <a href="/">Öppna spelaren</a>
-    <small>Dela bara resultatet och eventuell felkod. Låttitlarna kan vara privata.</small>`;
 }
 
 function library(session) {
-  const action = session.action ?? button;
-  if (session.failed) {
-    return `<h1>Ditt Suno-bibliotek</h1>
-      ${session.offerApi?'<p>Du kan koppla från och prova en separat inloggning med API-åtkomst (api:v0). Du väljer själv om du vill godkänna den hos Suno.</p>':''}
-      <footer>${session.offerApi?action('/api','Prova API-åtkomst'):'<a href="/api/suno">Försök igen</a>'}
-      ${session.page?action('/first','Första sidan',true):''}
-      ${action('/logout','Koppla från',true)}</footer>`;
-  }
+  const action = button;
   const {songs, next, client} = session;
   const rows = songs.map(({title,status},index) => `<li>
     <div><strong>${escape(title)}</strong>${status?`<small>${escape(status)}</small>`:''}</div>
@@ -124,11 +67,6 @@ export function page(session, notice = '', preview) {
   ol{padding:0}li{padding:16px 0;border-top:1px solid #ffffff19;overflow-wrap:anywhere}
   li small{margin-top:5px;color:#75efde}footer{margin-top:26px;flex-wrap:wrap}
   aside{background:#43233b;color:#ffdbec;padding:15px;margin-bottom:20px;border-radius:12px}
-  .scopes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:16px;margin:20px 0}
-  .scopes strong{display:block;margin-bottom:6px}
-  .scopes code,.scopes em{display:inline-block;font-size:14px;color:#99f5ea;background:#182c38;padding:3px 7px;border-radius:6px;margin:3px 0}
-  .scopes .extra{grid-column:1/-1;overflow-wrap:anywhere}
-  .extra code,.scopes em{color:#ffdbec;background:#43233b}
   aside{overflow-wrap:anywhere}
   h2{font-size:18px;margin:26px 0 8px}
   pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;color:#99f5ea;background:#182c38;padding:14px;border-radius:12px;font-size:14px}
@@ -136,14 +74,12 @@ export function page(session, notice = '', preview) {
   @media(max-width:470px){li{align-items:flex-start;flex-direction:column}}
   </style><main><header><div><b>●</b>Lumelo</div><span>${preview?'Förhandsvisning':'Lokalt test'} · Suno</span></header>
   <section>${notice?`<aside role="alert">${escape(notice)}</aside>`:''}
-  ${session?.onceConsent || preview?.once || session?.onceResult || session?.testReport ? onceTest(session,preview) :
-    session?.report?diagnosis(session):session?.blocked?`
+  ${session?.reportMode || preview?.once || session?.testReport ? onceTest(session,preview) :
+    session?.blocked?`
     <h1>Anslutningen stoppades</h1>
-    ${session.details?scopeComparison(session.details):''}
-    <p>Lumelo har inte läst några låtar. Du kan använda en MP3-fil som du redan har på enheten. Öppna spelaren och tryck på <strong>Välj låt</strong>.</p>
+    <p>Lumelo har inte läst några låtar. Du kan fortfarande välja en ljudfil i spelaren.</p>
     <a href="/">Öppna spelaren</a>
-    <small>Du kan dela felkoden utan att dela inloggningsuppgifter.</small>
-  `:(session?.client || session?.failed)?library(session):`
+  `:session?.client?library(session):`
   <svg aria-hidden="true" viewBox="0 0 520 126" fill="none">
    <defs>
     <linearGradient id="light"><stop stop-color="#6350ab"/><stop offset=".46" stop-color="#ef8ef2"/><stop offset="1" stop-color="#4ee6f1"/></linearGradient>
@@ -154,18 +90,17 @@ export function page(session, notice = '', preview) {
    <path id="pads" d="M48 99h70M234 103h78M398 87h74" stroke="url(#light)" stroke-width="9" stroke-linecap="round"/>
    <use href="#pads" filter="url(#blur)"/><circle cx="182" cy="17" r="15" fill="url(#glass)" stroke="#ffedff"/>
   </svg>
-  <h1>${preview?.diagnose?'Kontrollera Sunos svar':'Hitta dina låtar i Suno'}</h1>
-  ${preview?.diagnose?`
-  <p>Testet begär bara api:v0 och library:read. Avbryt om Suno ber om mer. Lumelo försöker återkalla åtkomsten direkt utan att läsa låtlistan.</p>
-  <a href="${escape(preview.url)}" rel="noreferrer">Felsök behörigheter →</a>
-  <small>Ett kort okänt ord kan sparas krypterat i webbläsaren i högst en minut. Du väljer själv om du vill visa det.</small>`:preview?.libraryOnly?`
-  <p>Lumelo ber bara om API-åtkomst (api:v0) och läsrätt till låtlistan (library:read). Avbryt om Suno ber om fler behörigheter.</p>
-  <a href="${escape(preview.url)}" rel="noreferrer">Visa låtlistan →</a>
-  <small>Testet läser låttitlar. Det hämtar inga ljudfiler och använder inga nedladdningskrediter. Sessionen stängs efter högst 15 minuter.</small>`:`
-  <p>Logga in hos Suno för att se dina låtar och kontrollera vilka som är tillgängliga som MP3.</p>
-  ${preview?.api?'<p>Det här testet begär även API-åtkomst (api:v0). Kontrollera behörigheterna hos Suno innan du godkänner. Avbryt om Suno ber om rätt att spendera krediter eller ändra biblioteket.</p>':''}
-  ${preview?`<a href="${escape(preview.url)}" rel="noreferrer">${preview.api?'Anslut med API-åtkomst':'Anslut Suno'} →</a>`:button('/connect','Anslut Suno →')}
-  <small>Lumelo begär åtkomst till bibliotek och nedladdning. Testet hämtar inga ljudfiler och godkänner inga kredituttag. Sessionen stängs efter högst 15 minuter.</small>`}
-  <small>Du kommer tillbaka till ${preview?'Lumelos förhandsvisning':'127.0.0.1:8174 på den här datorn'}.</small>`}
+  <h1>Hitta dina låtar i Suno</h1>
+  ${preview ? preview.url ? `
+    <p>Logga in hos Suno för att välja en låt. Avbryt om Suno ber om rätt att ändra biblioteket eller spendera krediter.</p>
+    <a href="${escape(preview.url)}" rel="noreferrer">Fortsätt till Suno →</a>` : `
+    <p>Lumelo behöver API-åtkomst, läsrätt till ditt bibliotek och din profil samt rätt att hämta MP3. Suno kan även lägga till <code>visuals</code>. Omfattningen är oklar. Lumelo använder inga profil- eller bildverktyg.</p>
+    <p>När du väljer en låt skickas ljudet via Lumelos server till webbläsaren för analys. Kräver Suno en kredit avbryts importen.</p>
+    <small>Sessionen gäller i högst 15 minuter. Du kan koppla från i låtlistan.</small>
+    <footer>${button('/api/suno?action=allow-player','Tillåt även visuals och fortsätt')}
+      <a class="secondary" href="/">Avbryt</a></footer>` : `
+    <p>Logga in hos Suno för att kontrollera MP3-behörighet.</p>
+    ${button('/connect','Anslut Suno →')}
+    <small>Det lokala testet hämtar inga ljudfiler och godkänner inga kredituttag.</small>`}`}
   </section></main></html>`;
 }

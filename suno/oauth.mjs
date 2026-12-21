@@ -4,10 +4,9 @@ export const origin = 'http://127.0.0.1:8174';
 export const resource = 'https://api.suno.com/mcp';
 const issuer = 'https://studio-api-prod.suno.com/api/v2/external/oauth';
 const redirect = origin + '/callback';
-export function requestedScope({api,libraryOnly,profile,player}) {
-  if (player) return 'api:v0 library:read profile:read download';
-  if (profile) return 'api:v0 library:read profile:read';
-  return (api ? 'api:v0 ' : '') + 'library:read' + (libraryOnly ? '' : ' download');
+export function requestedScope({api,profile,player}) {
+  if (player || profile) return 'api:v0 library:read profile:read';
+  return api ? 'api:v0 library:read' : 'library:read';
 }
 export const nonce = () => randomBytes(32).toString('base64url');
 
@@ -61,7 +60,7 @@ const scopeIssues = new Map([
   ['WRITE','Suno angav rätt att ändra biblioteket.'],
   ['OFFLINE','Suno angav rätt till fortsatt åtkomst efter sessionen.'],
   ['API','Suno angav API-åtkomst utöver det du valt.'],
-  ['DOWNLOAD','Suno angav rätt att ladda ned musik trots att Lumelo bara bad om API-åtkomst och biblioteksläsning.'],
+  ['DOWNLOAD','Suno angav rätt att ladda ned musik utöver det du valt.'],
   ['SEARCH','Suno angav rätt att söka i biblioteket utöver det du valt.'],
   ['PROFILE','Suno angav rätt att läsa din profil.'],
   ['PLUS','Svaret innehöll behörigheter sammanfogade med plustecken.'],
@@ -165,10 +164,9 @@ export async function exchange(clientId, pending, params, send = post, callback 
     } : undefined;
     throw new ScopeError(issue,revokeFailed,details);
   }
-  if (player) return {token:grant.access_token.trim(),refresh,download:true,
-    expires:Date.now()+Math.min(900,Number(grant.expires_in) || 900)*1000};
+
   return {token: grant.access_token.trim(), apiGranted: grant.scope == null ? undefined : scopes.includes('api:v0'),
-    download: scopes.includes('download'),
+    refresh,
     expires: Date.now() + Math.min(900, Number(grant.expires_in) || 900) * 1000};
 }
 

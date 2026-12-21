@@ -89,7 +89,7 @@ async function catalog(client,step) {
   for (let page=0;page<8;page++) {
     const data = await client.catalogPage(cursor);
     for (const tool of data.tools) {
-      if (['library-list','library-liked','audio-download'].includes(tool?.name)) found.set(tool.name,tool);
+      if (['library-list','library-liked','audio-analysis'].includes(tool?.name)) found.set(tool.name,tool);
     }
     cursor = data.nextCursor;
     if (!cursor || found.size===3) break;
@@ -162,7 +162,7 @@ export async function runReport(clientId,session,params,callback,build) {
     active='INIT';
     let client;
     try {
-      client=await connect({token,download:false},mcp,(stage,message)=>{
+      client=await connect({token},mcp,(stage,message)=>{
         observe(steps[stage],message);
         if (stage==='INIT' && ['2025-11-25','2025-06-18','2025-03-26'].includes(message?.result?.protocolVersion)) {
           protocol=message.result.protocolVersion;

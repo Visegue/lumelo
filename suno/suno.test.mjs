@@ -11,7 +11,7 @@ test('PKCE binder inloggningen till Suno och begränsar behörigheterna', async 
   const flow = begin('lumelo');
   const auth = new URL(flow.url);
   assert.equal(auth.origin,'https://studio-api-prod.suno.com');
-  assert.equal(auth.searchParams.get('scope'),'library:read download');
+  assert.equal(auth.searchParams.get('scope'),'library:read');
   assert.equal(auth.searchParams.get('resource'),resource);
   assert.equal(auth.searchParams.get('code_challenge'),createHash('sha256').update(flow.verifier).digest('base64url'));
   assert.ok(!flow.url.includes(flow.verifier));
@@ -22,12 +22,12 @@ test('PKCE binder inloggningen till Suno och begränsar behörigheterna', async 
     assert.equal(body.get('resource'),resource);
     return Response.json({access_token:'test',token_type:'Bearer',scope:'library:read'});
   });
-  assert.equal(grant.download,false);
+  assert.equal(grant.token,'test');
   params.set('iss','https://example.org');
   await assert.rejects(exchange('lumelo',flow,params,assert.fail),/Ogiltig/);
 });
 
-function mockMcp(confirmDefault, answer) {
+function mockMcp(answer) {
   const calls = [];
   const send = async (url,body,headers)=>{
     assert.equal(url,resource);
@@ -39,7 +39,7 @@ function mockMcp(confirmDefault, answer) {
     assert.equal(headers['MCP-Session-Id'],'abc');
     if (method === 'notifications/initialized') return new Response(null,{status:202});
     if (method === 'tools/list') {
-      const tool = {name:'audio-download',inputSchema:{properties:{confirm:{type:'boolean',default:confirmDefault}}}};
+      const tool = {name:'audio-analysis',description:'it is not charged',inputSchema:{properties:{id:{type:'string'}}}};
       return result({tools:[tool]});
     }
     assert.equal(method,'tools/call');
@@ -54,38 +54,31 @@ function mockMcp(confirmDefault, answer) {
   return {send,calls};
 }
 
-test('läser bibliotek via SSE, lämnar texter utanför och bekräftar aldrig en kredit', async ()=>{
-  const {send,calls} = mockMcp(false,{status:'requires_credit'});
-  const client = await connect({token:'test',download:true},send);
+test('läser bibliotek via SSE och hämtar enbart taktslag', async ()=>{
+  const {send,calls} = mockMcp({beats:[0,.4,.8],lyrics:'privat'});
+  const client = await connect({token:'test'},send);
   assert.deepEqual(await client.list(),{songs:[{title:'Sång',id:'1'}],next:'n'});
-  assert.equal(await client.check('1'),'Kräver en nedladdningskredit');
+  assert.deepEqual(await client.timing('1'),{beats:[0,.4,.8],heights:[.45,.45,.45]});
   assert.deepEqual(calls,[
     {name:'library-list',arguments:{limit:20}},
-    {name:'audio-download',arguments:{id:'1',format:'mp3',confirm:false}},
+    {name:'audio-analysis',arguments:{id:'1'}},
   ]);
 });
 
-test('kontrollen spärras vid saknad behörighet eller ändrade kreditvillkor',async ()=>{
-  for (const [download,flag] of [[false,false],[true,true],[true,undefined]]) {
-    const {send,calls} = mockMcp(flag,{});
-    const client = await connect({token:'test',download},send);
-    await assert.rejects(client.check('1'));
-    assert.equal(calls.length,0);
+test('ogiltiga eller ännu inte färdiga taktslag ger bara felkod',async ()=>{
+  for(const beats of [[-1,2],[1,1],[0,2,1],[1,'privat'],[1,null],[1,3601],[0],[]]){
+    const {send}=mockMcp({beats,status:'processing'});
+    const client=await connect({token:'test'},send);
+    assert.match((await client.timing('1')).code,/^TIMING-(PENDING|COUNT|FORMAT)$/);
   }
-  const {send,calls} = mockMcp(false,{url:'https://example.org/privat.mp3'});
-  const client = await connect({token:'test',download:true},send);
-  assert.equal(await client.check('1'),'MP3 tillgänglig');
-  assert.equal(calls.length,1);
 });
 
-test('lokal session kräver rätt avsändare, engångskod och känd låt',async t=>{
+test('lokal session kräver rätt avsändare, engångskod och saknar MP3-kontroll',async t=>{
   const calls = [];
   const app = server('test',{
     exchange:async()=>({token:'hemligt',expires:Date.now()+10000}),
     connect:async()=>({
-      canCheck:true,
       list:async()=>({songs:[{title:'<img src=x>',id:'abc'}]}),
-      check:async id=>{calls.push(id);return 'Tillgänglig'},
     }),
     revoke:async()=>{calls.push('revoke')},
   });
@@ -117,28 +110,27 @@ test('lokal session kräver rätt avsändare, engångskod och känd låt',async 
   const {html}=await visit('/',cookie);
   assert.ok(html.includes('&lt;img src=x&gt;'));
   assert.ok(!html.includes('hemligt'));
-  assert.equal((await visit('/check/1',cookie,'POST')).status,403);
-  assert.equal((await visit('/check/0',cookie,'POST')).status,303);
+  assert.equal((await visit('/check/1',cookie,'POST')).status,404);
+  assert.equal((await visit('/check/0',cookie,'POST')).status,404);
   await visit('/logout',cookie,'POST');
   assert.equal((await visit('/check/0',cookie,'POST')).status,403);
-  assert.deepEqual(calls,['abc','revoke']);
+  assert.deepEqual(calls,['revoke']);
 });
 
 test('samma begränsade behörigheter godtas som text och lista',async()=>{
-  for (const scope of ['download library:read api:v0',['api:v0','library:read','download'],['library:read']]) {
+  for (const scope of ['library:read api:v0',['api:v0','library:read'],['library:read']]) {
     const grant=await exchange('test',{state:'a',api:true,verifier:'test'},
       new URLSearchParams('state=a&code=test'),async url=>{
         assert.ok(url.endsWith('/token/'));
         return Response.json({token_type:'Bearer',access_token:'test',scope});
       });
     assert.equal(grant.apiGranted,scope.includes('api:v0'));
-    assert.equal(grant.download,scope.includes('download'));
   }
 });
 
 test('avvisar felaktiga behörigheter och återkallar båda typerna av token',async()=>{
   for (const [scope,code] of [
-    ['download','READ'],['','READ'],[null,'FORMAT'],[['library:read',123],'FORMAT'],
+    ['download','DOWNLOAD'],['','READ'],[null,'FORMAT'],[['library:read',123],'FORMAT'],
     [['library:read','credits:spend'],'CREDITS'],['library:read library:write','WRITE'],
     ['library:read offline_access','OFFLINE'],['library:read hemligt','EXTRA'],
     ['library:read api:v0','API'],
@@ -160,7 +152,7 @@ test('avvisar felaktiga behörigheter och återkallar båda typerna av token',as
 
 test('behörigheter separeras med %20 och feltolkade avgränsare godtas aldrig',async()=>{
   const flow=begin('test',undefined,{api:true});
-  assert.match(flow.url,/scope=api%3Av0%20library%3Aread%20download/);
+  assert.match(flow.url,/scope=api%3Av0%20library%3Aread&/);
   for(const [value,code] of [['+','PLUS'],[',','COMMA'],['%20','ENCODED']]){
     const scope=['api:v0','library:read','download'].join(value);
     const send=async url=>url.endsWith('/token/')

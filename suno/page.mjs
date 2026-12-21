@@ -31,13 +31,9 @@ function onceTest(session, preview) {
 
 function library(session) {
   const action = button;
-  const {songs, next, client} = session;
-  const rows = songs.map(({title,status},index) => `<li>
-    <div><strong>${escape(title)}</strong>${status?`<small>${escape(status)}</small>`:''}</div>
-    ${client.canCheck?action('/check/'+index,'Kontrollera MP3',true):''}
-  </li>`).join('');
+  const {songs, next} = session;
+  const rows = songs.map(({title}) => '<li><strong>'+escape(title)+'</strong></li>').join('');
   return `<h1>Ditt Suno-bibliotek</h1>
-    <p>${client.canCheck?'Kontrollera om en låt går att ladda ned. Ingen fil hämtas och inga krediter bekräftas.':'Kontrollen av nedladdningar är inte tillgänglig. Du kan fortfarande läsa biblioteket.'}</p>
     ${rows?`<ol>${rows}</ol>`:'<p>Inga låtar på den här sidan.</p>'}
     <footer>${next?action('/next','Nästa sida'):''}${session.page?action('/first','Första sidan',true):''}
     ${action('/logout','Koppla från',true)}</footer>`;
@@ -92,14 +88,14 @@ export function page(session, notice = '', preview) {
   </svg>
   <h1>Hitta dina låtar i Suno</h1>
   ${preview ? preview.url ? `
-    <p>Logga in hos Suno för att välja en låt. Avbryt om Suno ber om rätt att ändra biblioteket eller spendera krediter.</p>
+    <p>Logga in hos Suno för att välja en låt. Avbryt om Suno ber om nedladdning, ändringar i biblioteket eller kredituttag.</p>
     <a href="${escape(preview.url)}" rel="noreferrer">Fortsätt till Suno →</a>` : `
-    <p>Lumelo behöver API-åtkomst, läsrätt till ditt bibliotek och din profil samt rätt att hämta MP3. Suno kan även lägga till <code>visuals</code>. Omfattningen är oklar. Lumelo använder inga profil- eller bildverktyg.</p>
-    <p>När du väljer en låt skickas ljudet via Lumelos server till webbläsaren för analys. Kräver Suno en kredit avbryts importen.</p>
+    <p>Lumelo behöver API-åtkomst, läsrätt till ditt bibliotek och din profil. Suno kan även lägga till <code>visuals</code>. Omfattningen är oklar. Lumelo använder inga profil- eller bildverktyg.</p>
+    <p>Ljudet spelas i Sunos egen spelare. Lumelo frågar efter taktslag om Suno anger att analysen är kostnadsfri. Du startar kulan separat.</p>
     <small>Sessionen gäller i högst 15 minuter. Du kan koppla från i låtlistan.</small>
     <footer>${button('/api/suno?action=allow-player','Tillåt även visuals och fortsätt')}
       <a class="secondary" href="/">Avbryt</a></footer>` : `
-    <p>Logga in hos Suno för att kontrollera MP3-behörighet.</p>
+    <p>Logga in hos Suno för att testa biblioteksläsning.</p>
     ${button('/connect','Anslut Suno →')}
     <small>Det lokala testet hämtar inga ljudfiler och godkänner inga kredituttag.</small>`}`}
   </section></main></html>`;

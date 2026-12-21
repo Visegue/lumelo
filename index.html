@@ -720,15 +720,15 @@ function ribbon(path,color){
  }
  ctx.restore();
 }
-function render(t){
+function render(t,course=track.course,stage=H){
  const time=t-(+$('delay').value/1000);
- const course=track.course,ball=pathPosition(course,time);
+ const ball=pathPosition(course,time);
  const cameraY=descent*time;
  const colors=palettes[theme],color=i=>colors[((i+3)%colors.length+colors.length)%colors.length];
  backdrop(t,ball.x);
- ctx.save();ctx.translate(W*.48,H*.576);ctx.scale(U,U);
+ ctx.save();ctx.translate(W*.48,stage*.576);const scale=Math.min(U,stage/3.05);ctx.scale(scale,scale);
  // Ett tidsfönster täcker samma del av skärmen även när rytmen växlar.
- const windowSeconds=(W/U*.52+1)/speed;
+ const windowSeconds=(W/scale*.52+1)/speed;
  const first=Math.max(0,lastKey(course,time-windowSeconds));
  for(let i=first;i<course.length;i++){
    const key=course[i];

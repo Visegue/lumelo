@@ -32,7 +32,7 @@ const css = await asset('style', 'css', player ? styles + await extra('css') : s
 const worker = await asset('analysis', 'js', analysis);
 const main = await asset('lumelo', 'js', player ? app + '\n' + await extra('js') : app);
 const html = source
-  .replace('<head>',player ? '<head>' : `<head>\n<meta http-equiv="Content-Security-Policy" content="connect-src 'none'">`)
+  .replace('<head>',player ? '<head>' : `<head>\n<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; frame-src 'none'">`)
   .replace('<style>' + styles + '</style>', '<link rel="stylesheet" href="/' + css + '">')
   .replace('<script id="analysis">' + analysis + '</script>', '<script id="analysis" src="/' + worker + '"></script>')
   .replace('<script>' + app + '</script>', '<script src="/' + main + '"></script>');

@@ -1,9 +1,9 @@
 #suno{gap:0;color:#a6f8ee;border-color:#76ede63d;white-space:pre}
 #suno:hover{background:#1c313d}
-#sunoLibrary{color:#f9f8ff;background:linear-gradient(150deg,#211b3c,#10101e 60%);width:min(94vw,560px);
+#sunoLibrary,#sunoOptions{color:#f9f8ff;background:linear-gradient(150deg,#211b3c,#10101e 60%);width:min(94vw,560px);
  max-height:88dvh;border:1px solid #ffffff25;border-radius:26px;padding:clamp(16px,4vw,28px);box-shadow:0 24px 80px #0009}
 #sunoLibrary[open]{display:flex;flex-direction:column;gap:14px}
-#sunoLibrary::backdrop{background:#040412bf;backdrop-filter:blur(8px)}
+#sunoLibrary::backdrop,#sunoOptions::backdrop{background:#040412bf;backdrop-filter:blur(8px)}
 #sunoLibrary :is(div,li,footer){display:flex;align-items:center;justify-content:space-between;gap:10px}
 #sunoLibrary h2{margin:0;font-size:clamp(18px,4vw,24px);letter-spacing:-.6px}
 #sunoLibrary p{margin:0;color:#cfcae6;line-height:1.55}
@@ -22,3 +22,24 @@
 @media(max-width:930px) and (min-width:801px),(max-width:435px){.brand{font-size:0;gap:0}}
 @media(max-width:360px){#choose svg{display:none}.actions .icon{width:32px}}
 @media(max-height:500px){#sunoLibrary p{display:none}#sunoLibrary[open]{gap:6px;padding:12px 18px}}
+.sunoPlaying :is(header,.player){visibility:hidden}
+#sunoStream{position:fixed;inset:auto 0 max(8px,env(safe-area-inset-bottom));margin:auto;width:min(96vw,740px);
+ max-height:72dvh;border:1px solid var(--edge);background:#10101ef5;color:#f9f8ff;padding:12px;border-radius:22px;text-align:center}
+#sunoStream::backdrop{background:transparent}
+#sunoStream iframe{width:100%;height:clamp(150px,25vh,220px);display:block;border:0;border-radius:14px}
+#sunoStream footer{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap}
+#sunoStream button{height:36px;font-size:13px;padding:0 12px}
+#sunoStream p{font-size:14px;line-height:1.4;margin:10px 0;color:#d4cee9}
+#sunoStream a{display:inline-block;font-size:12px;color:#99f5ea;margin-top:8px}
+#sunoStream output{font-variant-numeric:tabular-nums}
+@media(max-height:500px) and (orientation:landscape){
+ #sunoStream[open]{display:grid;grid-template-columns:55% 1fr;gap:4px 10px;align-items:center;padding:6px}
+ #sunoStream iframe{grid-row:1/4}#sunoStream p,#sunoStream a{margin:0;font-size:12px}
+}
+
+#sunoOptions{width:min(92vw,460px)}
+#sunoOptions h2{margin:0;font-size:23px}
+#sunoOptions p{color:#d4cee9;line-height:1.55}
+#sunoOptions input{width:100%;border-radius:12px;background:#090a17;border:1px solid #ffffff36;padding:13px;cursor:text}
+#sunoOptions output{display:block;color:#ffbad1;overflow-wrap:anywhere;line-height:1.4;margin:12px 0}
+#sunoOptions footer{display:flex;gap:10px;border-bottom:1px solid var(--edge);padding-bottom:20px;margin-bottom:20px}

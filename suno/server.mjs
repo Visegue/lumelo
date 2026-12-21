@@ -1,19 +1,19 @@
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {readFile, writeFile} from 'node:fs/promises';
-import {begin, exchange, nonce, origin, register, revoke, ScopeError, scopeNotice} from './oauth.mjs';
+import {begin, exchange, nonce, origin, register, revokeGrant, ScopeError, scopeNotice} from './oauth.mjs';
 import {connect} from './library.mjs';
 import {page} from './page.mjs';
 
 const host = new URL(origin);
 const cookie = 'lumelo_suno';
 
-export function server(clientId, api = {exchange, connect, revoke}) {
+export function server(clientId, api = {exchange, connect, revoke:revokeGrant}) {
   const sessions = new Map();
   function discard(id) {
     const session = sessions.get(id);
     sessions.delete(id);
-    if (session?.grant) api.revoke(clientId,session.grant.token).catch(()=>{});
+    if (session?.grant) api.revoke(clientId,session.grant).catch(()=>{});
   }
   function save(res, session) {
     const id = nonce();
@@ -60,7 +60,7 @@ export function server(clientId, api = {exchange, connect, revoke}) {
           const data = await client.list();
           save(res,{grant,client,...data,page:0,expires:grant.expires});
         } catch (error) {
-          await api.revoke(clientId,grant.token).catch(()=>{});
+          await api.revoke(clientId,grant).catch(()=>{});
           throw error;
         }
         return redirect();
@@ -72,10 +72,6 @@ export function server(clientId, api = {exchange, connect, revoke}) {
       } else if (route === '/first' || (route === '/next' && session.next)) {
         const data = await session.client.list(route === '/first' ? undefined : session.next);
         Object.assign(session,data,{page:route==='/first'?0:session.page+1});
-      } else if (/^\/check\/\d+$/.test(route)) {
-        const song = session.songs[Number(route.slice(7))];
-        if (!song || !session.client.canCheck) return fail(403);
-        song.status = await session.client.check(song.id);
       } else return fail(404);
       return redirect();
     } catch (error) {

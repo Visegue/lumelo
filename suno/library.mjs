@@ -40,12 +40,8 @@ function payload(result, stage) {
     try { values.push(JSON.parse(block.text)); } catch { /* Förklarande text. */ }
   }
   const objects = values.filter(v => v && typeof v === 'object');
-  if (stage === 'MP3' && objects.some(v=>v.status === 'requires_credit' || v.reason === 'requires_credit' || v.requires_credit)) {
-    return {status:'requires_credit'};
-  }
   if (result.isError) {
     const error = objects.find(v => v.reason || v.code);
-    if (stage === 'MP3' && error?.reason) return {reason:error.reason,error:true};
     const reason = error?.reason ?? error?.code;
     if (reason === 'plan_required') throw new SunoError(stage,'PLAN');
     if (reason === 'no_permission' || reason === 'insufficient_scope') throw new SunoError(stage,'ACCESS');
@@ -53,7 +49,7 @@ function payload(result, stage) {
   }
   const data = stage === 'LIST' || stage === 'LIKED'
     ? objects.find(v => Array.isArray(v.items ?? v.clips))
-    : objects.find(v => v.status || v.reason || v.url || v.requires_credit || v.error);
+    : objects.find(v => Array.isArray(v.beats ?? v.timing?.beats)) ?? objects.find(v => v.status);
   if (!data) throw new SunoError(stage,'FORMAT');
   return data;
 }
@@ -102,15 +98,19 @@ export async function connect(grant, send = post, observe) {
     return catalog;
   }
 
-  // Kontrollera kreditvillkor först vid ett uttryckligt MP3-val.
-  async function allowsCheck() {
+  // Analysen är frivillig. Utan uttryckligt besked om kostnaden används manuell takt.
+  async function allowsTiming() {
     let cursor;
     for (let page = 0; page < 8; page++) {
       const catalog = await catalogPage(cursor);
-      const tool = catalog.tools.find(t => t.name === 'audio-download');
+      const tool = catalog.tools.find(t => t.name === 'audio-analysis');
       if (tool) {
-        const confirm = tool.inputSchema?.properties?.confirm;
-        return confirm?.type === 'boolean' && confirm.default === false;
+        const input = tool.inputSchema;
+        const text = tool.description ?? '';
+        return input?.properties?.id?.type === 'string' &&
+          Object.keys(input.properties).length === 1 &&
+          /\bit is not charged(?:[.,]|$)/i.test(text) &&
+          !/credit|payment|purchase|billable|subscription|costs? |charges? |only if|\$/i.test(text);
       }
       cursor = catalog.nextCursor;
       if (!cursor) break;
@@ -123,24 +123,7 @@ export async function connect(grant, send = post, observe) {
     return payload(result,stage);
   }
 
-  async function prepare(id) {
-    if (!grant.download || !await allowsCheck()) throw new SunoError('TOOLS','UNAVAILABLE');
-    const data = await call('MP3','audio-download',{id,format:'mp3',confirm:false});
-    if (data.status === 'requires_credit') {
-      return {status:'Kräver en nedladdningskredit'};
-    }
-    if (data.reason === 'quota_exhausted') return {status:'Kvoten är slut'};
-    if (data.reason === 'plan_required') return {status:'Kräver annan plan'};
-    if (data.reason === 'no_permission') return {status:'Åtkomst saknas'};
-    if (data.status === 'processing') return {status:'Bearbetas av Suno'};
-    if (!data.error && !data.reason && typeof data.url === 'string' && data.url.startsWith('https://')) {
-      return {status:'MP3 tillgänglig',url:data.url};
-    }
-    return {status:'Kunde inte avgöra behörigheten'};
-  }
-
   return {
-    canCheck: !!grant.download,
     catalogPage,
     async checkLiked() {
       await call('LIKED','library-liked',{limit:1});
@@ -154,7 +137,30 @@ export async function connect(grant, send = post, observe) {
       if (items.length && !songs.length) throw new SunoError('LIST','FORMAT');
       return {songs, next: data.next_cursor || undefined};
     },
-    prepare,
-    async check(id) { return (await prepare(id)).status; },
+    async timing(id) {
+      if (!await allowsTiming()) return {code:'TIMING-SKIPPED'};
+      const data = await call('TIMING','audio-analysis',{id});
+      return timingMap(data);
+    },
   };
+}
+
+// Återge bara kontrollerade tidpunkter och taktmarkeringar. Inga länkar eller metadata.
+function timingMap(data) {
+  const values = data.beats ?? data.timing?.beats;
+  if (!Array.isArray(values) || !values.length) {
+    return {code:data.status === 'processing' ? 'TIMING-PENDING' : 'TIMING-EMPTY'};
+  }
+  if (values.length < 2 || values.length > 6000) return {code:'TIMING-COUNT'};
+  const beats = [], heights = [];
+  for (const beat of values) {
+    const time = typeof beat === 'number' ? beat :
+      beat?.time_s ?? beat?.time ?? beat?.start_s ?? beat?.timestamp_s ?? beat?.t;
+    if (!Number.isFinite(time) || time < 0 || time > 3600 || time - beats.at(-1) < .08) {
+      return {code:'TIMING-FORMAT'};
+    }
+    beats.push(time);
+    heights.push(beat?.bar_position === 1 ? 1 : .45);
+  }
+  return {beats,heights};
 }

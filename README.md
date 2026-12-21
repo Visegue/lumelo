@@ -83,7 +83,7 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 
 ## Suno
 
-I [förhandsvisningen på feat/suno](suno/README.md) kan du välja **Anslut Suno** och sedan **Spela MP3**. Ljudet strömmas via Lumelos server och analyseras i webbläsaren. Importen avbryts om Suno kräver en kredit.
+I [förhandsvisningen på feat/suno](suno/README.md) kan du öppna en låtlänk direkt eller ansluta ditt Suno-bibliotek. Sunos spelare sköter ljudet. Kulan startas separat och följer antingen Sunos taktslag eller din manuella takt.
 
 ## Utveckling och testning
 

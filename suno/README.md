@@ -25,6 +25,10 @@ Vid `INIT-HTTP-401` kan du välja **Prova API-åtkomst**. Det kopplar från den 
 
 För att testa enbart låtlistan finns `/api/suno?mode=library`. Det använder samma API-klient men begär bara `api:v0` och `library:read`. Extra åtkomst, även `download`, stoppar anslutningen. MP3-kontrollen är avstängd.
 
+På `/api/suno?mode=diagnose` kan du välja **Felsök behörigheter**. Samma begäran som i lästestet görs, men Lumelo försöker återkalla åtkomsten direkt utan att öppna biblioteket. Kopiera texten under **Rapport att dela**.
+
+Om Suno anger ett enda okänt ord på högst 32 bokstäver kan du välja **Visa ordet** inom en minut. Ordet ligger i den krypterade kakan tills det visas eller tiden går ut. Det ingår inte i rapporten. Värden som matchar inloggningsuppgifter eller följer på en misslyckad återkallning visas inte.
+
 Vercels feedbackverktyg är avstängt för förhandsvisningen på `feat/suno` med `VERCEL_PREVIEW_FEEDBACK_ENABLED=0`. Felsidan tillåter inga skript.
 
 Vid fel i förhandsvisningen kan du dela felkoden utan låttitlar eller inloggningsuppgifter. `INIT` och `READY` gäller anslutningen, `LIST` låtlistan, `TOOLS` verktygen och `MP3` själva kontrollen.

@@ -116,6 +116,16 @@ export async function preview(req, res, env = process.env) {
     return redirect();
   }
   const html = (data,notice,login) => end(200,page(data,notice,{nonce:style,...login}),'text/html');
+  const reveal = !get && params.get('action') === 'reveal';
+  if (reveal || (get && params.get('result') === 'diagnose')) {
+    const diagnosis = session?.diagnosis;
+    if (!diagnosis || (reveal && !diagnosis.word)) {
+      return end(410,'Felsökningsuppgifterna har tagits bort eller gått ut.');
+    }
+    const {word,...report} = diagnosis;
+    if (reveal || !word) cookie.write();
+    return html({report,wordLength:word?.length,privateWord:reveal ? word : undefined});
+  }
   if (get && ['code','state','error'].some(field => params.has(field))) {
     res.setHeader('Referrer-Policy','no-referrer');
     if (!session?.verifier || params.getAll('state').length !== 1 ||
@@ -125,6 +135,12 @@ export async function preview(req, res, env = process.env) {
     let grant;
     try {
       grant = await exchange(clientId,session,params,undefined,callback);
+      if (grant.diagnosis) {
+        const sha = env.VERCEL_GIT_COMMIT_SHA;
+        const build = /^[a-f0-9]{40}$/.test(sha) ? sha.slice(0,7) : 'okänd';
+        cookie.write({diagnosis:{...grant.diagnosis,build},expires:Date.now()+60000});
+        return redirect(path+'?result=diagnose');
+      }
       cookie.write({grant,api:session.api,libraryOnly:session.libraryOnly,expires:grant.expires});
       return redirect();
     } catch (error) {
@@ -135,8 +151,9 @@ export async function preview(req, res, env = process.env) {
         return redirect(path+'?failed=scope');
       }
       cookie.write();
-      if (grant) await revoke(clientId,grant.token).catch(()=>{});
-      return redirect(path+'?failed=1'+(session.libraryOnly?'&mode=library':session.api?'&mode=api':''));
+      if (grant?.token) await revoke(clientId,grant.token).catch(()=>{});
+      const mode = session.diagnose ? 'diagnose' : session.libraryOnly ? 'library' : session.api ? 'api' : '';
+      return redirect(path+'?failed=1'+(mode?'&mode='+mode:''));
     }
   }
   if (!session?.grant) {
@@ -149,16 +166,17 @@ export async function preview(req, res, env = process.env) {
     if (/^scope(?:-[A-Z]+(?:-REVOKE)?)?$/.test(params.get('failed'))) {
       return html({blocked:true},'Behörighetskontrollen stoppade anslutningen. Detaljerna har tagits bort.');
     }
-    const libraryOnly = params.get('mode') === 'library';
+    const diagnose = params.get('mode') === 'diagnose';
+    const libraryOnly = diagnose || params.get('mode') === 'library';
     if (libraryOnly && !apiClient) return end(503,'Lästestet är inte konfigurerat.');
     const api = libraryOnly || (!!apiClient && params.get('mode') === 'api');
     const {url,...pending} = begin(api ? apiClient : settings.clientId,callback,api,libraryOnly);
-    cookie.write({...pending,expires:Date.now()+600000});
+    cookie.write({...pending,diagnose,expires:Date.now()+600000});
     const notice = params.has('failed') ? 'Kunde inte ansluta till Suno. Försök igen.' : '';
-    return html(null,notice,{url,api,libraryOnly});
+    return html(null,notice,{url,api,libraryOnly,diagnose});
   }
   const action = get ? '' : params.get('action');
-  if (get && params.get('mode') === 'library' && !session.libraryOnly) {
+  if (get && (params.get('mode') === 'diagnose' || (params.get('mode') === 'library' && !session.libraryOnly))) {
     return end(409,'En annan Suno-session är aktiv. Öppna /api/suno och koppla från innan du testar låtlistan.');
   }
   const switchToApi = action === 'api' && apiClient && !session.api;

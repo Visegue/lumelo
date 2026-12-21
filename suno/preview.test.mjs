@@ -404,3 +404,83 @@ test('lästestet avvisar extra åtkomst även om returadressen byter läge',asyn
   }
   assert.equal(revoked,4);
 });
+
+async function diagnose(t,scope,{revokeStatus=200,mode='diagnose'}={}) {
+  const settings={SUNO_PREVIEW_API_CLIENT_ID:'api-test',VERCEL_GIT_COMMIT_SHA:'abc1234'.padEnd(40,'0')};
+  const open=(query,cookie,method='GET',headers={})=>visit(query,cookie,method,headers,settings);
+  const login=await open('?mode='+mode);
+  if(mode==='diagnose') assert.match(login.body,/Felsök behörigheter/);
+  const link=new URL(login.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+  assert.equal(link.searchParams.get('scope'),'api:v0 library:read');
+  const revoked=[];
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    if(url.endsWith('/token/')) return Response.json({
+      token_type:'Bearer',access_token:'AccessValue',refresh_token:'RefreshValue',id_token:'IdentityValue',scope,
+    });
+    assert.ok(url.endsWith('/revoke_token/'));
+    revoked.push(body.get('token_type_hint'));
+    return new Response(null,{status:revokeStatus});
+  });
+  const result=await open('?code=PrivateCode&mode=diagnose&state='+link.searchParams.get('state'),login.cookie);
+  assert.deepEqual(revoked.sort(),['access_token','refresh_token']);
+  const page=await open(result.Location.slice(path.length),result.cookie);
+  return {open,result,page};
+}
+
+test('diagnosen delar en maskerad rapport och visar ordet separat efter ett aktivt val',async t=>{
+  const {open,result,page}=await diagnose(t,'api:v0 library:read Unlisted');
+  assert.match(page.body,/OAUTH-SCOPE-EXTRA/);
+  assert.match(page.body,/abc1234/);
+  assert.match(page.body,/8 bokstäver/);
+  assert.match(page.body,/Visa ordet/);
+  assert.doesNotMatch(result.Location+result.cookie+page.body,/Unlisted|PrivateCode|AccessValue|RefreshValue|IdentityValue/);
+  assert.equal(page['Set-Cookie'],undefined);
+  assert.equal((await open('?action=reveal',result.cookie,'POST',{origin:'null'})).status,403);
+  const revealed=await open('?action=reveal',result.cookie,'POST');
+  assert.match(revealed.body,/<code>Unlisted<\/code>/);
+  assert.doesNotMatch(revealed.body.match(/<pre[^>]*>([\s\S]*?)<\/pre>/)[1],/Unlisted/);
+  assert.match(revealed['Set-Cookie'],/Max-Age=0$/);
+  assert.equal((await open('?action=reveal',revealed.cookie,'POST')).status,410);
+});
+
+test('en returparameter kan inte aktivera felsökning av ett vanligt lästest',async t=>{
+  const {page}=await diagnose(t,'api:v0 library:read Unlisted',{mode:'library'});
+  assert.doesNotMatch(page.body,/Unlisted|Visa ordet/);
+  assert.match(page['Set-Cookie'],/Max-Age=0$/);
+});
+
+test('diagnosen återkallar även godkända behörigheter utan att öppna biblioteket',async t=>{
+  const {page}=await diagnose(t,['api:v0','library:read']);
+  assert.match(page.body,/OAUTH-SCOPE-OK/);
+  assert.match(page.body,/lista/);
+  assert.doesNotMatch(page.body,/Visa ordet|Anslutningen stoppades/);
+  assert.match(page['Set-Cookie'],/Max-Age=0$/);
+});
+
+test('diagnosen döljer känsliga och tvetydiga svar',async t=>{
+  for (const extra of ['AccessValue','refreshvalue','IdentityValue','PrivateCode','<script>',
+    'user@example.org','a'.repeat(33),'Unlisted another','credits:spend']) {
+    await t.test('skyddat svar',async sub=>{
+      const {page}=await diagnose(sub,['api:v0','library:read',...extra.split(' ')]);
+      assert.doesNotMatch(page.body,/Visa ordet|AccessValue|refreshvalue|IdentityValue|PrivateCode|<script>|user@example|Unlisted/);
+      assert.match(page['Set-Cookie'],/Max-Age=0$/);
+    });
+  }
+});
+
+test('diagnosen spärrar privat visning vid misslyckad återkallning',async t=>{
+  const {page}=await diagnose(t,'api:v0 library:read Unlisted',{revokeStatus:502});
+  assert.match(page.body,/OAUTH-SCOPE-EXTRA-REVOKE/);
+  assert.doesNotMatch(page.body,/Visa ordet|Unlisted/);
+});
+
+test('visning löper ut efter en minut och GET visar aldrig ordet',async t=>{
+  const {open,result}=await diagnose(t,'api:v0 library:read Unlisted');
+  const get=await open('?result=diagnose&action=reveal',result.cookie);
+  assert.doesNotMatch(get.body,/Unlisted/);
+  const later=Date.now()+61000;
+  t.mock.method(Date,'now',()=>later);
+  const expired=await open('?action=reveal',result.cookie,'POST');
+  assert.equal(expired.status,410);
+  assert.doesNotMatch(expired.body,/Unlisted/);
+});

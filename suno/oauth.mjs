@@ -85,7 +85,7 @@ function extraLabel(name) {
     ? part : '…').join('');
 }
 
-// Bara en fast beskrivning av formatet får lämna servern för dolda värden.
+// Den delbara rapporten innehåller bara en fast beskrivning av dolda värden.
 function hiddenFormat(name) {
   if (name === resource || name === resource+'/') return 'Sunos MCP-adress';
   if (/^https?:\/\//i.test(name)) return 'Annan webbadress';
@@ -113,6 +113,16 @@ function scopeDetails(allowed, scopes, secrets) {
     }
   }
   return {requested:allowed,reported,extra,hidden,format:hidden === 1 ? format : undefined};
+}
+
+// Separat från rapporten. Granska högst ett kort ord från scope, aldrig hela svaret.
+function diagnosticWord(scopes, allowed, secrets) {
+  const extra = [...new Set(scopes.filter(name => !allowed.includes(name)))];
+  const word = extra[0];
+  if (extra.length !== 1 || !/^[a-z]{1,32}$/i.test(word) || extraLabel(word)) return;
+  if (secrets.some(value => typeof value === 'string' &&
+      value.trim().toLowerCase() === word.toLowerCase())) return;
+  return word;
 }
 
 export class ScopeError extends Error {
@@ -177,16 +187,23 @@ export async function exchange(clientId, pending, params, send = post, callback 
   const allowed = scope(pending.api,pending.libraryOnly).split(' ');
   const scopes = readScopes(grant.scope,allowed);
   const issue = scopeProblem(scopes,allowed);
-  if (issue) {
+  if (issue || pending.diagnose) {
     const attempts = [revoke(clientId,grant.access_token,send)];
     if (typeof grant.refresh_token === 'string' && grant.refresh_token) {
       attempts.push(revoke(clientId,grant.refresh_token,send,'refresh_token'));
     }
     const results = await Promise.allSettled(attempts);
-    const details = scopes ? scopeDetails(allowed,scopes,[
-      grant.access_token,grant.refresh_token,grant.id_token,code,pending.verifier,pending.state,
-    ]) : undefined;
-    throw new ScopeError(issue,results.some(r => r.status === 'rejected'),details);
+    const secrets = [grant.access_token,grant.refresh_token,grant.id_token,code,
+      pending.verifier,pending.state,clientId];
+    const details = scopes ? scopeDetails(allowed,scopes,secrets) : undefined;
+    const revokeFailed = results.some(r => r.status === 'rejected');
+    if (pending.diagnose) {
+      const type = grant.scope === undefined ? 'utelämnat' : !scopes ? 'ogiltigt' :
+        Array.isArray(grant.scope) ? 'lista' : 'text';
+      const word = issue === 'EXTRA' && !revokeFailed ? diagnosticWord(scopes,allowed,secrets) : undefined;
+      return {diagnosis:{issue:issue || 'OK',revokeFailed,details,type,word}};
+    }
+    throw new ScopeError(issue,revokeFailed,details);
   }
   return {token: grant.access_token.trim(), apiGranted: grant.scope == null ? undefined : scopes.includes('api:v0'),
     download: scopes.includes('download'),

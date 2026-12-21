@@ -13,7 +13,8 @@ function api(path, body) {
   return data;
 }
 
-export async function setup(host, sha, request = api, enroll = register, apiTest = false) {
+export async function setup(host, sha, request = api, enroll = register, mode = 'standard') {
+  if (!['standard','--api-test','--profile-test'].includes(mode)) throw new Error();
   if (!/^lumelo-git-feat-suno-[a-z0-9-]+\.vercel\.app$/.test(host)) throw new Error();
   const deployment = request('/v13/deployments/'+host);
   if (deployment.name !== 'lumelo' || deployment.readyState !== 'READY' ||
@@ -23,9 +24,11 @@ export async function setup(host, sha, request = api, enroll = register, apiTest
       deployment.meta.githubCommitRepo?.toLowerCase() !== 'lumelo' ||
       !deployment.alias?.includes(host)) throw new Error();
   const project = '/v10/projects/'+encodeURIComponent(deployment.projectId)+'/env';
-  const clientId = await enroll(undefined,'https://'+host+'/api/suno',apiTest);
-  if (apiTest) {
-    request(project,{key:'SUNO_PREVIEW_API_CLIENT_ID',type:'sensitive',target:['preview'],
+  const profile = mode === '--profile-test';
+  const clientId = await enroll(undefined,'https://'+host+'/api/suno',{api:mode!=='standard',profile});
+  if (mode!=='standard') {
+    const key = profile ? 'SUNO_PREVIEW_PROFILE_CLIENT_ID' : 'SUNO_PREVIEW_API_CLIENT_ID';
+    request(project,{key,type:'sensitive',target:['preview'],
       gitBranch:branch,value:clientId});
     return;
   }
@@ -37,7 +40,7 @@ if (import.meta.main) {
   try {
     const git = (...args) => execFileSync('git',args,{encoding:'utf8'}).trim();
     if (git('branch','--show-current') !== branch) throw new Error();
-    await setup(process.argv[2],git('rev-parse','HEAD'),api,register,process.argv[3] === '--api-test');
+    await setup(process.argv[2],git('rev-parse','HEAD'),api,register,process.argv[3]);
     console.log('Suno är konfigurerat. Bygg om förhandsvisningen av feat/suno.');
   } catch {
     console.error('Kontrollera Vercel-inloggning, grendomän, commit och eventuell befintlig SUNO_PREVIEW_CONFIG.');

@@ -1,4 +1,4 @@
-import {exchange, publicNames, request, resource, ScopeError} from './oauth.mjs';
+import {exchange, publicNames, request, requestedScope, resource, ScopeError} from './oauth.mjs';
 import {connect, failureCode} from './library.mjs';
 
 // Rapporten består av fasta etiketter, kända koder och räknare.
@@ -123,6 +123,7 @@ function transport(error) {
 }
 
 export async function runReport(clientId,session,params,callback,build) {
+  const requested = requestedScope(session);
   const steps = Object.fromEntries(['OAUTH','INIT','READY','TOOLS','LIST','LIKED','ACCESS','REFRESH']
     .map(name=>[name,stepData()]));
   let protocol,sessionId=false,tools,scope='ej bekräftat',outcome='OAUTH',active='OAUTH';
@@ -203,12 +204,12 @@ export async function runReport(clientId,session,params,callback,build) {
 
   try {
     const {once}=await exchange(clientId,session,params,send,callback,check);
-    scope='api:v0 library:read'+(once.visuals?' visuals':'');
+    scope=requested+(once.visuals?' visuals':'');
     if (once.error) outcome=once.error;
   } catch (error) {
     if (error instanceof ScopeError) {
       outcome=error.message;
-      if (error.details && error.issue!=='REQUIRED') {
+      if (error.details) {
         scope=error.details.reported.join(' ')+(error.details.hidden || error.details.extra.length?' + okänt':'');
       }
     } else {
@@ -218,7 +219,7 @@ export async function runReport(clientId,session,params,callback,build) {
       hints(steps.OAUTH,params.get('error'));
     }
   }
-  const lines=['Lumelo '+build+' · '+outcome, started, 'Begärt api:v0 library:read',
+  const lines=['Lumelo '+build+' · '+outcome, started, 'Begärt '+requested,
     'OAuth '+describe(steps.OAUTH), 'Rapporterat '+scope,
     'INIT '+describe(steps.INIT)+(protocol?' · '+protocol:'')+(sessionId?' · sessions-id mottaget':''),
     'READY '+describe(steps.READY),'TOOLS '+describe(steps.TOOLS)];
@@ -227,6 +228,8 @@ export async function runReport(clientId,session,params,callback,build) {
     'Återkallning · access '+steps.ACCESS.status+' · refresh '+steps.REFRESH.status);
   const warning=[steps.ACCESS,steps.REFRESH].some(s=>s.status!=='ej körd' && !/^HTTP 2/.test(s.status));
   const missing=[...steps.LIST.required].filter(name=>!scope.split(' ').includes(name));
+  const profileHint=[steps.LIST,steps.LIKED].every(step=>
+    step.codes.has('insufficient_scope') && step.mentions.has('profile:read'));
   if (missing.length) lines.push('Krav utanför rapporterad åtkomst: '+missing.slice(0,5).join(' '));
   let summary='Testet stannade före låtlistan.';
   if (outcome==='LIST-OK') summary='Låtlistan kunde läsas.';
@@ -236,6 +239,9 @@ export async function runReport(clientId,session,params,callback,build) {
     summary='Suno nekade båda läsningarna trots att library:read ingick.';
   } else if (outcome.startsWith('LIST-')) summary='Anslutningen lyckades men Suno lämnade inte en läsbar låtlista.';
   if (missing.length) summary+=' Suno anger ett krav utanför den rapporterade åtkomsten. Lumelo har inte begärt mer.';
-  else if (['LIST-ACCESS','LIST-HTTP-403'].includes(outcome)) summary+=' Inget ytterligare behörighetskrav angavs för låtlistan.';
+  else if (profileHint) summary+=session.profile
+    ? ' Båda felen nämner profile:read trots att Suno bekräftade den behörigheten.'
+    : ' Båda felen nämner profile:read. Den behörigheten saknas och kan behövas för att läsa låtlistan.';
+  else if (['LIST-ACCESS','LIST-HTTP-403'].includes(outcome)) summary+=' Inget ytterligare behörighetskrav angavs uttryckligen för låtlistan.';
   return {summary,warning,lines};
 }

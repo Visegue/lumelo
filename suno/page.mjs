@@ -51,11 +51,12 @@ function onceTest(session, preview) {
       <footer><a class="secondary" href="/">Öppna spelaren</a></footer>`;
   }
   if (session?.reportMode) return `
-    <h1>Felsök Suno i ett svep</h1>
+    <h1>${session.profile?'Testa med profilläsning':'Felsök Suno i ett svep'}</h1>
     <p>En inloggning testar anslutningen, verktygskatalogen och läsning av upp till fem låtar. Vid nekad åtkomst kan testet även kontrollera en gillad låt. Inga titlar visas eller sparas.</p>
-    <p>Lumelo begär <code>api:v0</code> och <code>library:read</code>. Suno kan lägga till <code>visuals</code>. Exakt vad det ger för åtkomst är oklart.</p>
+    <p>Lumelo begär <code>api:v0</code> och <code>library:read</code>.${session.profile?' Testet begär också <code>profile:read</code>. Det ger rätt att läsa din profil. Lumelo anropar inget profilverktyg.':''} Suno kan lägga till <code>visuals</code>. Exakt vad det ger för åtkomst är oklart.</p>
     <p>Testet använder inga bild-, video- eller nedladdningsverktyg. Lumelo försöker återkalla åtkomsten direkt efter testet.</p>
-    ${button('/api/suno?action=allow-report','Tillåt visuals för felsökningen')}
+    ${session.profile ? button('/api/suno?action=allow-profile','Tillåt profilläsning och visuals för testet') :
+      button('/api/suno?action=allow-report','Tillåt visuals för felsökningen')}
     <footer><a class="secondary" href="/">Avstå och öppna spelaren</a></footer>`;
   if (session?.onceConsent) return `
     <h1>Testa låtlistan en gång</h1>
@@ -66,7 +67,7 @@ function onceTest(session, preview) {
     <footer><a class="secondary" href="/">Avstå och öppna spelaren</a></footer>`;
   if (preview?.once) return `
     <h1>${preview.reportMode?'Felsök Suno i ett svep':'Engångstest av låtlistan'}</h1>
-    <p>Du har valt att tillåta tillägget <code>visuals</code> för ett lästest. Avbryt om Suno ber om fler behörigheter, till exempel att ändra biblioteket eller spendera krediter.</p>
+    <p>Du har valt att tillåta ${preview.profile?'<code>profile:read</code> och ':''}<code>visuals</code> för ett lästest. Avbryt om Suno ber om fler behörigheter, till exempel att ändra biblioteket eller spendera krediter.</p>
     <a href="${escape(preview.url)}" rel="noreferrer">Fortsätt till Suno →</a>`;
   const {titles,error,visuals,revokeFailed} = session.onceResult;
   return `<h1>${error?'Kunde inte läsa låtlistan':'Låtlistan kunde läsas'}</h1>

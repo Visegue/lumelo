@@ -159,7 +159,7 @@ test('avvisar felaktiga behörigheter och återkallar båda typerna av token',as
 });
 
 test('behörigheter separeras med %20 och feltolkade avgränsare godtas aldrig',async()=>{
-  const flow=begin('test',undefined,true);
+  const flow=begin('test',undefined,{api:true});
   assert.match(flow.url,/scope=api%3Av0%20library%3Aread%20download/);
   for(const [value,code] of [['+','PLUS'],[',','COMMA'],['%20','ENCODED']]){
     const scope=['api:v0','library:read','download'].join(value);

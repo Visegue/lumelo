@@ -240,7 +240,7 @@ test('API-testet registreras separat och begär aldrig credits:spend eller libra
     assert.equal(info.scope,'api:v0 library:read download');
     return Response.json({client_id:'alt'});
   },url,api);
-  await setup(host,'abc',request,enroll,true);
+  await setup(host,'abc',request,enroll,'--api-test');
   assert.deepEqual(calls,[{key:'SUNO_PREVIEW_API_CLIENT_ID',type:'sensitive',target:['preview'],
     gitBranch:'feat/suno',value:'alt'}]);
   const login=await visit('?mode=api');
@@ -558,23 +558,31 @@ test('engångstestet avvisar saknade och ytterligare behörigheter',async t=>{
   assert.equal(revoked,denied.length);
 });
 
-async function runFullTest(t,{scope='api:v0 library:read visuals',list,liked,tools,init,token,revoke=200}={}) {
+async function runFullTest(t,{profile=false,scope='api:v0 library:read visuals',list,liked,tools,init,token,revoke=200}={}) {
   const calls=[];
-  const consent=await onceVisit('?mode=report');
+  const open=(query,cookie,method,headers)=>visit(query,cookie,method,headers,
+    {SUNO_PREVIEW_API_CLIENT_ID:'api-test',SUNO_PREVIEW_PROFILE_CLIENT_ID:'profile-test'});
+  const consent=await open(profile?'?mode=profile':'?mode=report');
   assert.match(consent.body,/gillad låt/);
-  assert.match(consent.body,/allow-report/);
+  const action=profile?'?action=allow-profile':'?action=allow-report';
+  assert.ok(consent.body.includes(action));
+  if(profile) assert.match(consent.body,/profile:read/);
   assert.doesNotMatch(consent.body,/authorize\//);
-  assert.equal((await onceVisit('?action=allow-report','','POST',{origin:'null'})).status,403);
-  const login=await onceVisit('?action=allow-report','','POST');
+  assert.equal((await open(action,'','POST',{origin:'null'})).status,403);
+  const login=await open(action,'','POST');
   const link=new URL(login.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
-  assert.equal(link.searchParams.get('scope'),'api:v0 library:read');
+  const expectedClient=profile?'profile-test':'api-test';
+  assert.equal(link.searchParams.get('client_id'),expectedClient);
+  assert.equal(link.searchParams.get('scope'),'api:v0 library:read'+(profile?' profile:read':''));
   const success={structuredContent:{items:[{id:'secretId',title:'PrivateTitle'}]}};
   t.mock.method(globalThis,'fetch',async(url,{body,headers})=>{
     if(url.endsWith('/token/')) {
+      assert.equal(body.get('client_id'),expectedClient);
       calls.push('token');
       return token || Response.json({token_type:'Bearer',scope,access_token:'secretAccess',refresh_token:'secretRefresh'});
     }
     if(url.endsWith('/revoke_token/')) {
+      assert.equal(body.get('client_id'),expectedClient);
       calls.push(body.get('token_type_hint'));
       return new Response(null,{status:revoke});
     }
@@ -598,7 +606,7 @@ async function runFullTest(t,{scope='api:v0 library:read visuals',list,liked,too
     const result=(primary?list:liked) ?? success;
     return result instanceof Response?result:Response.json({id,result});
   });
-  const result=await onceVisit('?code=secretCode&state='+link.searchParams.get('state'),login.cookie);
+  const result=await open('?mode='+(profile?'report':'profile')+'&code=secretCode&state='+link.searchParams.get('state'),login.cookie);
   assert.equal(result.Location,path+'?result=report');
   assert.match(result['Set-Cookie'],/Max-Age=60$/);
   const page=await onceVisit('?result=report',result.cookie);
@@ -698,4 +706,62 @@ test('SSE med MCP-utmaning visar bara kända krav och inga råa svar',async t=>{
   const {report}=await runFullTest(t,{list});
   assert.match(report,/insufficient_scope/);
   assert.match(report,/Krav utanför rapporterad åtkomst: library:search/);
+});
+
+test('två fel i content som nämner profile:read förklaras utan automatisk utökning',async t=>{
+  const denial={isError:true,content:[{type:'text',text:JSON.stringify({
+    code:'insufficient_scope',error:'secret message profile:read',
+  })}]};
+  const {body,report}=await runFullTest(t,{list:denial,liked:denial});
+  assert.match(report,/LIST-ACCESS.*insufficient_scope.*nämner profile:read/);
+  assert.match(report,/LIKED-ACCESS.*insufficient_scope.*nämner profile:read/);
+  assert.match(body,/Båda.*profile:read/);
+  assert.doesNotMatch(body,/Inget ytterligare|Krav utanför/);
+});
+
+test('frivilligt profiltest läser låtlistan en gång och använder en separat klient',async t=>{
+  const {report,calls}=await runFullTest(t,{profile:true,scope:'visuals library:read profile:read api:v0'});
+  assert.match(report,/Begärt api:v0 library:read profile:read/);
+  assert.match(report,/Rapporterat api:v0 library:read profile:read visuals/);
+  assert.match(report,/LIST-OK/);
+  assert.deepEqual(calls,['token','initialize','notifications/initialized','tools/list','tools/list',
+    'library-list','access_token','refresh_token']);
+});
+
+test('profilåtkomst kräver separat samtycke, konfigurerad klient och rätt svar',async t=>{
+  assert.equal((await onceVisit('?mode=profile')).status,503);
+  assert.equal((await onceVisit('?action=allow-profile','','POST')).status,503);
+  for(const [profile,scope] of [[false,'api:v0 library:read profile:read'],[true,'api:v0 library:read visuals'],
+    [true,'api:v0 library:read profile:read download'],[true,'api:v0 library:read profile:read credits:spend'],
+    [true,'api:v0 library:read profile:read library:write'],[true,'api:v0 library:read read_profile']]) {
+    await t.test(scope,async sub=>{
+      const {report,calls}=await runFullTest(sub,{profile,scope});
+      assert.match(report,/OAUTH-SCOPE-/);
+      assert.deepEqual(calls,['token','access_token','refresh_token']);
+    });
+  }
+});
+
+test('profilklienten registreras enbart för feat/suno utan download eller visuals',async()=>{
+  const deployment={name:'lumelo',projectId:'prj_example',readyState:'READY',target:null,alias:[host],
+    meta:{githubCommitRef:'feat/suno',githubCommitOrg:'Visegue',githubCommitRepo:'lumelo',githubCommitSha:'abc'}};
+  const calls=[];
+  const request=(_,data)=>{if(data) calls.push(data);return deployment;};
+  const enroll=(_,url,opts)=>register(async(endpoint,body)=>{
+    const info=JSON.parse(body);
+    assert.deepEqual(info.redirect_uris,[origin+path]);
+    assert.equal(info.scope,'api:v0 library:read profile:read');
+    assert.equal(info.token_endpoint_auth_method,'none');
+    return Response.json({client_id:'profile-test'});
+  },url,opts);
+  await setup(host,'abc',request,enroll,'--profile-test');
+  assert.deepEqual(calls,[{key:'SUNO_PREVIEW_PROFILE_CLIENT_ID',type:'sensitive',target:['preview'],
+    gitBranch:'feat/suno',value:'profile-test'}]);
+});
+
+test('rapporten skiljer på saknad och redan bekräftad profilläsning',async t=>{
+  const denial={isError:true,content:[{type:'text',text:'{"code":"insufficient_scope","error":"profile:read"}'}]};
+  const {body}=await runFullTest(t,{profile:true,scope:'api:v0 library:read profile:read',list:denial,liked:denial});
+  assert.match(body,/trots att Suno bekräftade/);
+  assert.doesNotMatch(body,/behörigheten saknas/);
 });

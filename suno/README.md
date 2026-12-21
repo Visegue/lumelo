@@ -33,6 +33,10 @@ Engångstestet anropar bara `library-list` efter anslutningen och försöker sed
 
 Öppna `/api/suno?mode=report` och välj om du godtar samma tillägg som i engångstestet. Logga in en gång och kopiera **Rapport att dela**. Rapporten tas bort från kakan vid visning eller efter en minut.
 
+Om båda läsningarna svarar `insufficient_scope` och nämner `profile:read` kan du välja `/api/suno?mode=profile`. Det kör samma rapport med extra läsrätt till profilen. Inget profilverktyg anropas. Alla tre begärda behörigheter måste bekräftas. Endast `visuals` godtas utöver dessa efter samtycke.
+
+Profiltestet har en separat klient. Registrera den en gång med `node suno/setup-preview.mjs <grendomän> --profile-test` och bygg om förhandsvisningen. `SUNO_PREVIEW_PROFILE_CLIENT_ID` gäller bara `feat/suno`.
+
 Testet följer OAuth, MCP-start, verktygskatalog och `library-list` (högst fem låtar). Om åtkomst nekas och katalogen erbjuder `library-liked` kan det jämföra med en gillad låt. Inga filer hämtas och inga fler behörigheter begärs. Lumelo försöker återkalla åtkomsten även vid fel.
 
 Rapporten visar bygget, UTC-tid, HTTP-status, kända fel och behörigheter. **Krav** kommer från strukturerade uppgifter. **Nämner** anger ord i ett svar och bevisar inget krav. En nekad läsning utan angivet skäl kan behöva utredas av Suno. Inga låttitlar, identifierare för konton eller sessioner, token eller råa svar ingår.

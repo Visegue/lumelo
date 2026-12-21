@@ -4,7 +4,10 @@ export const origin = 'http://127.0.0.1:8174';
 export const resource = 'https://api.suno.com/mcp';
 const issuer = 'https://studio-api-prod.suno.com/api/v2/external/oauth';
 const redirect = origin + '/callback';
-const scope = (api, libraryOnly) => (api ? 'api:v0 ' : '') + 'library:read' + (libraryOnly ? '' : ' download');
+export function requestedScope({api,libraryOnly,profile}) {
+  if (profile) return 'api:v0 library:read profile:read';
+  return (api ? 'api:v0 ' : '') + 'library:read' + (libraryOnly ? '' : ' download');
+}
 export const nonce = () => randomBytes(32).toString('base64url');
 
 export function request(url, body, headers = {}, signal = AbortSignal.timeout(60000)) {
@@ -24,34 +27,34 @@ export async function post(url, body, headers, signal) {
 }
 
 // Publik klient med PKCE. Inga klienthemligheter på disk.
-export async function register(send = post, callback = redirect, api = false) {
+export async function register(send = post, callback = redirect, {api=false,profile=false} = {}) {
   const res = await send(issuer + '/register/', JSON.stringify({
-    client_name: api ? 'Lumelo Preview API' : callback === redirect ? 'Lumelo Local' : 'Lumelo Preview',
+    client_name: profile ? 'Lumelo Preview Profile' : api ? 'Lumelo Preview API' : callback === redirect ? 'Lumelo Local' : 'Lumelo Preview',
     redirect_uris: [callback],
     grant_types: ['authorization_code'], response_types: ['code'],
-    token_endpoint_auth_method: 'none', scope: scope(api),
+    token_endpoint_auth_method: 'none', scope: requestedScope({api,profile}),
   }));
   const info = await res.json();
   if (!info.client_id || info.client_secret) throw new Error('Ogiltig klienttyp');
   return info.client_id;
 }
 
-export function begin(clientId, callback = redirect, api = false, libraryOnly = false) {
+export function begin(clientId, callback = redirect, {api=false,libraryOnly=false,profile=false} = {}) {
   const state = nonce(), verifier = nonce();
   const url = new URL(issuer + '/authorize/');
   url.search = new URLSearchParams({
-    response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope: scope(api,libraryOnly), resource,
+    response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope: requestedScope({api,libraryOnly,profile}), resource,
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
   }).toString().replaceAll('+','%20');
-  return {state, verifier, api, libraryOnly, url: url.href};
+  return {state, verifier, api, libraryOnly, profile, url: url.href};
 }
 
 // Enbart lokala koder får följa med till felsidan. Visa aldrig råa svar.
 const scopeIssues = new Map([
   ['FORMAT','Suno skickade behörigheter i ett format som Lumelo inte kan läsa.'],
   ['READ','Behörigheten att läsa låtlistan saknas.'],
-  ['REQUIRED','Suno bekräftade inte båda behörigheterna för engångstestet.'],
+  ['REQUIRED','Suno bekräftade inte alla begärda behörigheter för engångstestet.'],
   ['VISUALS','Suno lade till visuals. Lumelo har inte begärt den behörigheten.'],
   ['CREDITS','Suno angav rätt att spendera krediter.'],
   ['WRITE','Suno angav rätt att ändra biblioteket.'],
@@ -192,13 +195,14 @@ export async function exchange(clientId, pending, params, send = post, callback 
   if (typeof grant.access_token !== 'string' || !grant.access_token.trim() || grant.token_type?.toLowerCase() !== 'bearer') {
     throw new Error('Ogiltig token');
   }
-  const allowed = scope(pending.api,pending.libraryOnly).split(' ');
+  const allowed = requestedScope(pending).split(' ');
   const scopes = readScopes(grant.scope,allowed);
   // Bara det uttryckliga engångsvalet får hantera visuals. Inget sådant
   // svar får bli en session eller skickas till den vanliga biblioteksvyn.
   const once = pending.once === true && pending.api && pending.libraryOnly && !pending.diagnose;
   let issue = scopeProblem(scopes,once ? [...allowed,'visuals'] : allowed);
-  if (once && !issue && (grant.scope === undefined || !scopes.includes('api:v0'))) issue = 'REQUIRED';
+  if (pending.profile && !(once && pending.report)) issue = 'PROFILE';
+  if (once && !issue && (grant.scope === undefined || !allowed.every(name=>scopes.includes(name)))) issue = 'REQUIRED';
   if (issue || pending.diagnose || once) {
     let result;
     if (once && !issue) {
@@ -214,7 +218,7 @@ export async function exchange(clientId, pending, params, send = post, callback 
     if (once && !issue) return {once:{...result,visuals:scopes.includes('visuals'),revokeFailed}};
     const secrets = [grant.access_token,grant.refresh_token,grant.id_token,code,
       pending.verifier,pending.state,clientId];
-    const details = scopes ? scopeDetails(allowed,scopes,secrets) : undefined;
+    const details = scopes && grant.scope !== undefined ? scopeDetails(allowed,scopes,secrets) : undefined;
     if (pending.diagnose) {
       const type = grant.scope === undefined ? 'utelämnat' : !scopes ? 'ogiltigt' :
         Array.isArray(grant.scope) ? 'lista' : 'text';

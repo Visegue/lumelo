@@ -118,11 +118,12 @@ export async function preview(req, res, env = process.env) {
   if (!settings) return end(503,'Suno behöver konfigureras för '+host);
   const {key} = settings;
   const apiClient = env.SUNO_PREVIEW_API_CLIENT_ID;
+  const profileClient = env.SUNO_PREVIEW_PROFILE_CLIENT_ID;
   const cookie = sessionCookie(req,res,key,callback);
   const session = cookie.read();
   const params = new URL(req.url,origin).searchParams;
   // Bara den krypterade sessionen väljer klient vid kodutbyte och återkallning.
-  const clientId = session?.api ? apiClient : settings.clientId;
+  const clientId = session?.profile ? profileClient : session?.api ? apiClient : settings.clientId;
   if (!clientId) {
     cookie.write();
     return redirect();
@@ -187,15 +188,17 @@ export async function preview(req, res, env = process.env) {
       return redirect(path+'?failed=1'+(mode?'&mode='+mode:''));
     }
   }
-  const report = get ? params.get('mode') === 'report' : params.get('action') === 'allow-report';
+  const profile = get ? params.get('mode') === 'profile' : params.get('action') === 'allow-profile';
+  const report = profile || (get ? params.get('mode') === 'report' : params.get('action') === 'allow-report');
   if (report || params.get('action') === 'allow-once' || (get && params.get('mode') === 'once')) {
-    if (!apiClient) return end(503,'Lästestet är inte konfigurerat.');
+    const testClient = profile ? profileClient : apiClient;
+    if (!testClient) return end(503,'Lästestet är inte konfigurerat.');
     if (session?.grant) return end(409,'Koppla från den aktiva Suno-sessionen före engångstestet.');
-    if (get) return html({onceConsent:true,reportMode:report},params.has('failed')?'Anslutningen avbröts.':'');
+    if (get) return html({onceConsent:true,reportMode:report,profile},params.has('failed')?'Anslutningen avbröts.':'');
     // Samma ursprung kontrolleras för alla POST-anrop. Returadressen kan inte aktivera valet.
-    const {url,...pending} = begin(apiClient,callback,true,true);
+    const {url,...pending} = begin(testClient,callback,{api:true,libraryOnly:true,profile});
     cookie.write({...pending,once:true,report,expires:Date.now()+600000});
-    return html(null,'',{url,once:true,reportMode:report});
+    return html(null,'',{url,once:true,reportMode:report,profile});
   }
   if (!session?.grant) {
     if (!get) return redirect();
@@ -211,7 +214,7 @@ export async function preview(req, res, env = process.env) {
     const libraryOnly = diagnose || params.get('mode') === 'library';
     if (libraryOnly && !apiClient) return end(503,'Lästestet är inte konfigurerat.');
     const api = libraryOnly || (!!apiClient && params.get('mode') === 'api');
-    const {url,...pending} = begin(api ? apiClient : settings.clientId,callback,api,libraryOnly);
+    const {url,...pending} = begin(api ? apiClient : settings.clientId,callback,{api,libraryOnly});
     cookie.write({...pending,diagnose,expires:Date.now()+600000});
     const notice = params.has('failed') ? 'Kunde inte ansluta till Suno. Försök igen.' : '';
     return html(null,notice,{url,api,libraryOnly,diagnose});

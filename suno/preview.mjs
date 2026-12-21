@@ -1,5 +1,5 @@
 import {createCipheriv, createDecipheriv, randomBytes, createHash} from 'node:crypto';
-import {begin, exchange, nonce, revoke, ScopeError, scopeNotice} from './oauth.mjs';
+import {begin, exchange, nonce, post, revoke, ScopeError, scopeNotice} from './oauth.mjs';
 import {connect, failureCode} from './library.mjs';
 import {page} from './page.mjs';
 
@@ -74,6 +74,17 @@ function problem(error, mp3 = false, session) {
   return message+' Felkod '+code+'.';
 }
 
+async function readOnce(token) {
+  const signal = AbortSignal.timeout(15000);
+  try {
+    const client = await connect({token,download:false},(url,body,headers)=>post(url,body,headers,signal));
+    const {songs} = await client.list(undefined,5);
+    return {titles:songs.slice(0,5).map(song=>Array.from(song.title).slice(0,60).join(''))};
+  } catch (error) {
+    return {error:failureCode(error)};
+  }
+}
+
 export async function preview(req, res, env = process.env) {
   const style = nonce();
   res.setHeader('Cache-Control','private, no-store');
@@ -116,6 +127,11 @@ export async function preview(req, res, env = process.env) {
     return redirect();
   }
   const html = (data,notice,login) => end(200,page(data,notice,{nonce:style,...login}),'text/html');
+  if (get && params.get('result') === 'once') {
+    if (!session?.onceResult) return end(410,'Testresultatet har tagits bort eller gått ut.');
+    cookie.write();
+    return html({onceResult:session.onceResult});
+  }
   const reveal = !get && params.get('action') === 'reveal';
   if (reveal || (get && params.get('result') === 'diagnose')) {
     const diagnosis = session?.diagnosis;
@@ -134,7 +150,11 @@ export async function preview(req, res, env = process.env) {
     }
     let grant;
     try {
-      grant = await exchange(clientId,session,params,undefined,callback);
+      grant = await exchange(clientId,session,params,undefined,callback,readOnce);
+      if (grant.once) {
+        cookie.write({onceResult:grant.once,expires:Date.now()+60000});
+        return redirect(path+'?result=once');
+      }
       if (grant.diagnosis) {
         const sha = env.VERCEL_GIT_COMMIT_SHA;
         const build = /^[a-f0-9]{40}$/.test(sha) ? sha.slice(0,7) : 'okänd';
@@ -152,9 +172,18 @@ export async function preview(req, res, env = process.env) {
       }
       cookie.write();
       if (grant?.token) await revoke(clientId,grant.token).catch(()=>{});
-      const mode = session.diagnose ? 'diagnose' : session.libraryOnly ? 'library' : session.api ? 'api' : '';
+      const mode = session.once ? 'once' : session.diagnose ? 'diagnose' : session.libraryOnly ? 'library' : session.api ? 'api' : '';
       return redirect(path+'?failed=1'+(mode?'&mode='+mode:''));
     }
+  }
+  if (params.get('action') === 'allow-once' || (get && params.get('mode') === 'once')) {
+    if (!apiClient) return end(503,'Lästestet är inte konfigurerat.');
+    if (session?.grant) return end(409,'Koppla från den aktiva Suno-sessionen före engångstestet.');
+    if (get) return html({onceConsent:true},params.has('failed')?'Anslutningen avbröts.':'');
+    // Samma ursprung kontrolleras för alla POST-anrop. Returadressen kan inte aktivera valet.
+    const {url,...pending} = begin(apiClient,callback,true,true);
+    cookie.write({...pending,once:true,expires:Date.now()+600000});
+    return html(null,'',{url,once:true});
   }
   if (!session?.grant) {
     if (!get) return redirect();

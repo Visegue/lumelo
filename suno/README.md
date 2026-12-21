@@ -25,6 +25,10 @@ Vid `INIT-HTTP-401` kan du välja **Prova API-åtkomst**. Det kopplar från den 
 
 För att testa enbart låtlistan finns `/api/suno?mode=library`. Det använder samma API-klient men begär bara `api:v0` och `library:read`. Extra åtkomst, även `download`, stoppar anslutningen. MP3-kontrollen är avstängd.
 
+Suno har även rapporterat `visuals`. Det stoppas normalt med `OAUTH-SCOPE-VISUALS`. Det fristående testet på `/api/suno?mode=once` kräver ett aktivt val före inloggningen för att godta just detta tillägg. Det begär fortfarande bara `api:v0` och `library:read` och kräver att båda bekräftas.
+
+Engångstestet anropar bara `library-list` efter anslutningen och försöker sedan återkalla åtkomsten även vid fel. Inga token sparas. Högst fem titlar ligger i en krypterad kaka fram till resultatvisning eller i högst en minut.
+
 På `/api/suno?mode=diagnose` kan du välja **Felsök behörigheter**. Samma begäran som i lästestet görs, men Lumelo försöker återkalla åtkomsten direkt utan att öppna biblioteket. Kopiera texten under **Rapport att dela**.
 
 Om Suno anger ett enda okänt ord på högst 32 bokstäver kan du välja **Visa ordet** inom en minut. Ordet ligger i den krypterade kakan tills det visas eller tiden går ut. Det ingår inte i rapporten. Värden som matchar inloggningsuppgifter eller följer på en misslyckad återkallning visas inte.
@@ -40,7 +44,7 @@ Vid stopp visas begärda och rapporterade behörigheter en gång. Under **Utöve
 ## Avgränsning
 
 - Första lokala starten registrerar en publik OAuth-klient hos Suno. Bara klientens id sparas i den ignorerade filen `.env.suno-local`. Ett befintligt id kan anges via `SUNO_CLIENT_ID`. Returadressen är `http://127.0.0.1:8174/callback`.
-- OAuth använder PKCE och engångsvärde för `state`. Standardbehörigheterna är `library:read` och `download`. Om Suno rapporterar oväntade behörigheter eller saknad läsrätt avbryter Lumelo och försöker återkalla åtkomsten. Den lokala servern håller token och aktuell sida i minnet i högst 15 minuter. Vid frånkoppling försöker servern återkalla token.
+- OAuth använder PKCE och engångsvärde för `state`. Standardbehörigheterna är `library:read` och `download`. Om Suno rapporterar behörigheter utanför ditt val eller saknad läsrätt avbryter Lumelo och försöker återkalla åtkomsten. Den lokala servern håller token och aktuell sida i minnet i högst 15 minuter. Vid frånkoppling försöker servern återkalla token.
 - Sunos MCP-server levererar biblioteket via `library-list`. Testet visar bara titlar. Först vid ett MP3-val läses verktygslistan. Om `audio-download` saknar en bekräftelseflagga med standardvärdet `false` stängs kontrollen av.
 - Aktuell MP3-kontroll skickar `confirm: false` och visar resultatet. Eventuella fillänkar kasseras. Låtar importeras ännu inte till spelaren.
 

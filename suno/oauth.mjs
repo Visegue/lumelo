@@ -7,9 +7,9 @@ const redirect = origin + '/callback';
 const scope = (api, libraryOnly) => (api ? 'api:v0 ' : '') + 'library:read' + (libraryOnly ? '' : ' download');
 export const nonce = () => randomBytes(32).toString('base64url');
 
-export async function post(url, body, headers = {}) {
+export async function post(url, body, headers = {}, signal = AbortSignal.timeout(60000)) {
   const res = await fetch(url, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60000),
+    method: 'POST', redirect: 'error', signal,
     headers: {'Content-Type': 'application/json', ...headers}, body,
   });
   if (!res.ok) {
@@ -47,6 +47,8 @@ export function begin(clientId, callback = redirect, api = false, libraryOnly = 
 const scopeIssues = new Map([
   ['FORMAT','Suno skickade behörigheter i ett format som Lumelo inte kan läsa.'],
   ['READ','Behörigheten att läsa låtlistan saknas.'],
+  ['REQUIRED','Suno bekräftade inte båda behörigheterna för engångstestet.'],
+  ['VISUALS','Suno lade till visuals. Lumelo har inte begärt den behörigheten.'],
   ['CREDITS','Suno angav rätt att spendera krediter.'],
   ['WRITE','Suno angav rätt att ändra biblioteket.'],
   ['OFFLINE','Suno angav rätt till fortsatt åtkomst efter sessionen.'],
@@ -60,8 +62,9 @@ const scopeIssues = new Map([
   ['EXTRA','Suno skickade ett värde utanför de begärda behörigheterna.'],
 ]);
 
-// Sunos publicerade OAuth-namn är endast för visning. De ger ingen åtkomst.
+// Publicerade och observerade namn för visning. De ger ingen åtkomst.
 const publicNames = [
+  'visuals',
   'api:v0','library:read','download','credits:spend','library:search','library:write',
   'offline_access','profile:read','read_profile','generate_music','read_music',
   'noodles:read','noodles:write','profile:write','create:read','create:search',
@@ -160,6 +163,7 @@ function scopeProblem(scopes, allowed) {
   if (extra.includes('download')) return 'DOWNLOAD';
   if (extra.includes('library:search')) return 'SEARCH';
   if (extra.includes('profile:read')) return 'PROFILE';
+  if (extra.length === 1 && extra[0] === 'visuals') return 'VISUALS';
   // Tolka aldrig ett okänt OAuth-värde som flera tillåtna rättigheter.
   for (const [separator,code] of [['+','PLUS'],[',','COMMA'],['%20','ENCODED']]) {
     if (extra.some(name => name.includes(separator) &&
@@ -170,7 +174,7 @@ function scopeProblem(scopes, allowed) {
 }
 
 const form = {'Content-Type': 'application/x-www-form-urlencoded'};
-export async function exchange(clientId, pending, params, send = post, callback = redirect) {
+export async function exchange(clientId, pending, params, send = post, callback = redirect, readOnce) {
   const code = params.get('code');
   if (!pending || params.get('state') !== pending.state || !code ||
       params.has('error') || (params.has('iss') && params.get('iss') !== issuer)) {
@@ -186,17 +190,27 @@ export async function exchange(clientId, pending, params, send = post, callback 
   }
   const allowed = scope(pending.api,pending.libraryOnly).split(' ');
   const scopes = readScopes(grant.scope,allowed);
-  const issue = scopeProblem(scopes,allowed);
-  if (issue || pending.diagnose) {
+  // Bara det uttryckliga engångsvalet får hantera visuals. Inget sådant
+  // svar får bli en session eller skickas till den vanliga biblioteksvyn.
+  const once = pending.once === true && pending.api && pending.libraryOnly && !pending.diagnose;
+  let issue = scopeProblem(scopes,once ? [...allowed,'visuals'] : allowed);
+  if (once && !issue && (grant.scope === undefined || !scopes.includes('api:v0'))) issue = 'REQUIRED';
+  if (issue || pending.diagnose || once) {
+    let result;
+    if (once && !issue) {
+      try { result = await readOnce(grant.access_token.trim()); }
+      catch { result = {error:'UNEXPECTED'}; }
+    }
     const attempts = [revoke(clientId,grant.access_token,send)];
     if (typeof grant.refresh_token === 'string' && grant.refresh_token) {
       attempts.push(revoke(clientId,grant.refresh_token,send,'refresh_token'));
     }
     const results = await Promise.allSettled(attempts);
+    const revokeFailed = results.some(r => r.status === 'rejected');
+    if (once && !issue) return {once:{...result,visuals:scopes.includes('visuals'),revokeFailed}};
     const secrets = [grant.access_token,grant.refresh_token,grant.id_token,code,
       pending.verifier,pending.state,clientId];
     const details = scopes ? scopeDetails(allowed,scopes,secrets) : undefined;
-    const revokeFailed = results.some(r => r.status === 'rejected');
     if (pending.diagnose) {
       const type = grant.scope === undefined ? 'utelämnat' : !scopes ? 'ogiltigt' :
         Array.isArray(grant.scope) ? 'lista' : 'text';

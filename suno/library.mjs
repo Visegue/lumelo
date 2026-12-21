@@ -116,8 +116,8 @@ export async function connect(grant, send = post) {
 
   return {
     canCheck: !!grant.download,
-    async list(cursor) {
-      const data = await call('LIST','library-list', {limit: 20, cursor});
+    async list(cursor, limit = 20) {
+      const data = await call('LIST','library-list', {limit, cursor});
       const items = data.items ?? data.clips;
       const songs = items.filter(item => typeof item?.id === 'string').map(item => ({
         id: item.id, title: String(item.title || 'Namnlös låt').slice(0,160),

@@ -484,3 +484,76 @@ test('visning löper ut efter en minut och GET visar aldrig ordet',async t=>{
   assert.equal(expired.status,410);
   assert.doesNotMatch(expired.body,/Unlisted/);
 });
+
+const onceVisit=(query,cookie='',method='GET',headers={})=>
+  visit(query,cookie,method,headers,{SUNO_PREVIEW_API_CLIENT_ID:'api-test'});
+
+async function onceLogin() {
+  const consent=await onceVisit('?mode=once');
+  assert.match(consent.body,/visuals/);
+  assert.doesNotMatch(consent.body,/authorize\//);
+  assert.equal((await onceVisit('?action=allow-once','','POST',{origin:'null'})).status,403);
+  const login=await onceVisit('?action=allow-once','','POST');
+  const link=new URL(login.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+  assert.equal(link.searchParams.get('scope'),'api:v0 library:read');
+  assert.equal(link.searchParams.get('client_id'),'api-test');
+  return onceVisit('?state='+link.searchParams.get('state')+'&code=test',login.cookie);
+}
+
+test('visuals stoppas utan ett uttryckligt val före inloggningen',async t=>{
+  const {page}=await diagnose(t,'api:v0 library:read visuals',{mode:'library'});
+  assert.match(page.body,/OAUTH-SCOPE-VISUALS/);
+  assert.match(page.body,/visuals/);
+  assert.doesNotMatch(page.body,/Visa ordet/);
+});
+
+test('engångstestet läser bara titlar och återkallar åtkomsten även vid fel',async t=>{
+  const calls=[];
+  let fail=false;
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    if(url.endsWith('/token/')) return Response.json({
+      token_type:'Bearer',access_token:'hemligtestdata',refresh_token:'förnya',scope:'api:v0 library:read visuals',
+    });
+    if(url.endsWith('/revoke_token/')) {
+      calls.push(body.get('token_type_hint'));
+      return new Response(null,{status:fail?503:200});
+    }
+    assert.equal(url,resource);
+    const {id,method,params}=JSON.parse(body);
+    calls.push(params.name || method);
+    if(method==='initialize') return Response.json({id,result:{protocolVersion:'2025-11-25'}});
+    if(!id) return new Response(null,{status:202});
+    assert.deepEqual(params,{name:'library-list',arguments:{limit:5}});
+    if(fail) return new Response('hemligt',{status:403});
+    const items=Array.from({length:6},(_,i)=>({id:'hemligtestdata'+i,title:'<Låt '+i+'>'}));
+    return Response.json({id,result:{structuredContent:{items}}});
+  });
+  for (fail of [false,true]) {
+    const result=await onceLogin();
+    assert.deepEqual(calls.splice(0),['initialize','notifications/initialized','library-list','access_token','refresh_token']);
+    assert.equal(result.Location,path+'?result=once');
+    const page=await onceVisit('?result=once',result.cookie);
+    assert.match(page['Set-Cookie'],/Max-Age=0$/);
+    assert.doesNotMatch(page.body,/hemligtestdata|förnya|hemligt|Kontrollera MP3|Nästa sida|<Låt|Låt 5/);
+    if(fail) {
+      assert.match(page.body,/LIST-HTTP-403/);
+      assert.match(page.body,/Återkallningen kunde inte bekräftas/);
+    } else assert.match(page.body,/&lt;Låt 4&gt;/);
+    assert.equal((await onceVisit('?result=once',page.cookie)).status,410);
+  }
+});
+
+test('engångstestet avvisar saknade och ytterligare behörigheter',async t=>{
+  let scope,revoked=0;
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(url.endsWith('/token/')) return Response.json({token_type:'Bearer',access_token:'hemligtestdata',scope});
+    assert.ok(url.endsWith('/revoke_token/'));
+    revoked++;
+    return new Response();
+  });
+  const denied=[undefined,'api:v0 visuals','library:read visuals',null,
+    ...['credits:spend','library:write','download','offline_access','annan','Visuals']
+      .map(extra=>'api:v0 library:read visuals '+extra)];
+  for(scope of denied) assert.equal((await onceLogin()).Location,path+'?failed=scope');
+  assert.equal(revoked,denied.length);
+});

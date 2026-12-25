@@ -1,7 +1,6 @@
 import {createCipheriv, createDecipheriv, randomBytes, createHash} from 'node:crypto';
 import {begin, exchange, nonce, post, revokeGrant, ScopeError, scopeNotice} from './oauth.mjs';
 import {connect, failureCode} from './library.mjs';
-import {streamMp3} from './audio.mjs';
 import {page} from './page.mjs';
 import {runReport} from './report.mjs';
 
@@ -49,11 +48,9 @@ function sessionCookie(req, res, key, callback) {
   return {read,write};
 }
 
-function problem(error, audio) {
+function problem(error) {
   const code = failureCode(error);
-  if (code === 'MP3-CREDIT') return 'Suno kräver en nedladdningskredit. Ingen kredit har godkänts. Välj en egen fil eller Lyssna.';
-  if (code === 'MP3-PENDING') return 'Suno förbereder filen. Försök igen om en stund.';
-  let message = audio ? 'Kunde inte hämta MP3-filen.' : 'Kunde inte läsa ditt Suno-bibliotek.';
+  let message = 'Kunde inte läsa ditt Suno-bibliotek.';
   if (code.endsWith('HTTP-401')) message += ' Koppla från och anslut igen.';
   else if (code.endsWith('HTTP-403') || code.endsWith('-ACCESS')) message += ' Suno nekade åtkomst.';
   else if (code.endsWith('-PLAN')) message += ' Suno kräver en annan plan.';
@@ -95,11 +92,16 @@ export async function preview(req, res, env = process.env) {
   const apiClient = env.SUNO_PREVIEW_API_CLIENT_ID;
   const profileClient = env.SUNO_PREVIEW_PROFILE_CLIENT_ID;
   const cookie = sessionCookie(req,res,key,callback);
-  const session = cookie.read();
+  let session = cookie.read();
+  if (session?.sync) {
+    cookie.write();
+    const old = env.SUNO_PREVIEW_PLAYER_CLIENT_ID;
+    if (session.grant && old) await revokeGrant(old,session.grant);
+    session = null;
+  }
   const params = new URL(req.url,origin).searchParams;
-  const syncClient = env.SUNO_PREVIEW_PLAYER_CLIENT_ID;
-  const sync = session?.sync === true;
-  const playerClient = sync ? syncClient : profileClient;
+  // Samma begränsade behörigheter som det verifierade profillästestet.
+  const playerClient = profileClient;
   const json = (status,data) => end(status,JSON.stringify(data),'application/json');
   const html = (data,notice,login) => end(200,page(data,notice,{nonce:style,...login}),'text/html');
   if (get && params.get('result') === 'report') {
@@ -127,7 +129,7 @@ export async function preview(req, res, env = process.env) {
     let grant;
     try {
       grant = await exchange(playerClient,session,params,undefined,callback);
-      cookie.write({grant,stream:true,sync,expires:grant.expires});
+      cookie.write({grant,stream:true,expires:grant.expires});
       return redirect('/#suno');
     } catch (error) {
       if (error instanceof ScopeError) {
@@ -169,14 +171,12 @@ export async function preview(req, res, env = process.env) {
       cookie.write();
       return html({blocked:true},session.failure);
     }
-    return html(null,params.has('failed')?'Kunde inte ansluta till Suno. Försök igen.':'',{canSync:!!syncClient});
+    return html(null,params.has('failed')?'Kunde inte ansluta till Suno. Försök igen.':'');
   }
-  if (['allow-player','allow-sync'].includes(action) && !connected) {
-    const enableSync = action === 'allow-sync';
-    if (enableSync && !syncClient) return end(503,'Automatisk synk är inte konfigurerad.');
-    const {url,...pending} = begin(enableSync ? syncClient : profileClient,callback,{player:true,sync:enableSync});
+  if (action === 'allow-player' && !connected) {
+    const {url,...pending} = begin(playerClient,callback,{player:true});
     cookie.write({...pending,stream:true,expires:Date.now()+600000});
-    return html(null,'',{url,sync:enableSync});
+    return html(null,'',{url});
   }
   if (!connected) return json(401,{error:'Anslut till Suno igen.'});
   if (action === 'logout') {
@@ -184,10 +184,9 @@ export async function preview(req, res, env = process.env) {
     const failed = await revokeGrant(playerClient,session.grant);
     return json(200,{failed});
   }
-  const audio = action === 'audio' && sync;
-  if (!audio && !['list','first','next','play'].includes(action)) return end(400);
+  if (!['list','first','next','play'].includes(action)) return end(400);
   try {
-    const signal = AbortSignal.timeout(audio ? 70000 : 25000);
+    const signal = AbortSignal.timeout(25000);
     const client = await connect(session.grant,(url,body,headers)=>post(url,body,headers,signal));
     let cursor = action === 'first' ? undefined : session.cursor;
     let result = await client.list(cursor);
@@ -196,17 +195,11 @@ export async function preview(req, res, env = process.env) {
       if (!cursor) return json(409,{error:'Sidan saknas. Läs in biblioteket igen.'});
       result = await client.list(cursor);
     }
-    if (audio || action === 'play') {
+    if (action === 'play') {
       const song = result.songs.find(item => ref(item) === params.get('ref'));
       if (!song) return json(409,{error:'Låten saknas på sidan. Uppdatera listan.'});
       if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(song.id)) {
         return json(409,{error:'Suno saknar en giltig spelarlänk. Felkod PLAY-ID.'});
-      }
-      if (audio) {
-        const url = await client.mp3(song.id);
-        const error = await streamMp3(url,res);
-        if (error) return json(502,{error:'Kunde inte läsa ljudet. Felkod '+error+'. Välj en egen fil eller Lyssna.'});
-        return;
       }
       let timing;
       try { timing = await client.timing(song.id); }
@@ -215,9 +208,8 @@ export async function preview(req, res, env = process.env) {
     }
     if (cursor !== session.cursor) cookie.write({...session,cursor});
     return json(200,{songs:result.songs.map(song=>({ref:ref(song),title:song.title})),
-      next:!!result.next,page:!!cursor,sync});
+      next:!!result.next,page:!!cursor});
   } catch (error) {
-    if (res.headersSent || res.destroyed) return res.destroy();
-    return json(502,{error:problem(error,audio)});
+    return json(502,{error:problem(error)});
   }
 }

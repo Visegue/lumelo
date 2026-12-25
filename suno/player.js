@@ -80,7 +80,7 @@
     options.id = 'sunoOptions';
     options.setAttribute('aria-label','Lyssna med Suno');
     const heading = element('h2','Lyssna med Suno');
-    const help = element('p','För automatisk synk behöver Lumelo ljudet. Anslut ditt bibliotek med MP3-åtkomst eller välj en fil på enheten.');
+    const help = element('p','Välj en ljudfil på din enhet för automatisk synk. Du kan också lyssna via Suno och styra kulan separat.');
     const input = element('input');
     input.type = 'url';
     input.placeholder = 'https://suno.com/song/…';
@@ -128,20 +128,13 @@
   function showSongs(data) {
     clearList();
     connection(true);
-    info.textContent = data.sync
-      ? 'Synka analyserar låtens MP3 på din enhet. Tryck sedan på Spela. Lyssna öppnar Sunos spelare med separat kulstyrning.'
-      : 'Lyssna öppnar Sunos spelare med separat kulstyrning. För automatisk synk kan du välja en egen ljudfil.';
+    info.textContent = 'Lyssna öppnar Sunos spelare med separat kulstyrning. För automatisk synk kan du välja en egen ljudfil.';
     first.hidden = !data.page;
     next.hidden = !data.next;
     status.textContent = data.songs.length ? '' : 'Inga låtar på den här sidan.';
     for (const song of data.songs) {
       const row = element('li');
       const actions = element('div');
-      if (data.sync) {
-        const sync = button('Synka',()=>request('audio',song),'primary');
-        sync.setAttribute('aria-label','Synka '+song.title);
-        actions.append(sync);
-      }
       const play = button('Lyssna',()=>request('play',song));
       play.setAttribute('aria-label','Lyssna på '+song.title);
       actions.append(play);
@@ -153,37 +146,21 @@
   async function request(action,song) {
     if (active) return;
     const controller = active = new AbortController();
-    if (action === 'audio') {
-      loading++;
-      cancelJob();
-      $('message').hidden = true;
-    }
     const id = loading;
     const busy = value=>{
       for (const item of dialog.querySelectorAll('button')) if (item !== close) item.disabled = value;
     };
     busy(true);
     logout.hidden = !connected;
-    status.textContent = action === 'audio' ? 'Hämtar MP3 för analys …' : song ? 'Söker efter taktslag …' :
+    status.textContent = song ? 'Söker efter taktslag …' :
       action === 'logout' ? 'Kopplar från …' : 'Hämtar låtar …';
     try {
-      if (action === 'audio') {
-        stop();
-      }
       const query = new URLSearchParams({action});
       if (song) query.set('ref',song.ref);
       const response = await fetch(endpoint+'?'+query,{
         method:'POST',mode:'same-origin',credentials:'same-origin',redirect:'error',
         referrerPolicy:'same-origin',cache:'no-store',signal:controller.signal,
       });
-      if (action === 'audio' && response.ok) {
-        if (response.headers.get('content-type')?.split(';')[0] !== 'audio/mpeg') throw Error();
-        const bytes = await response.arrayBuffer();
-        if (controller.signal.aborted || !dialog.open || id !== loading) return;
-        dialog.close();
-        load(new File([bytes],song.title+'.mp3',{type:'audio/mpeg'}),false,false);
-        return;
-      }
       const result = await response.json();
       if (controller.signal.aborted || !dialog.open) return;
       if (response.status === 401) {

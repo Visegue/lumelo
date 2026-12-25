@@ -83,7 +83,9 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 
 ## Suno
 
-I [förhandsvisningen på feat/suno](suno/README.md) kan du öppna en låtlänk direkt eller ansluta ditt Suno-bibliotek. Med MP3-åtkomst bygger **Synka** en bana från ljudet i webbläsaren. Tryck på **Spela** för att starta musik och kula tillsammans. **Lyssna** och låtlänkar använder Sunos spelare med separat kulstyrning.
+För automatisk synk väljer du **Välj egen ljudfil** och sedan **Spela**. Lumelo analyserar filen på din enhet utan att kontakta Suno. Lumelo får inte begära betalda funktioner eller hämta ljudfiler från Suno.
+
+I [förhandsvisningen på feat/suno](suno/README.md) kan du öppna en låtlänk direkt eller ansluta ditt Suno-bibliotek. Sunos spelare sköter ljudet. Kulan startas separat och följer antingen Sunos taktslag eller din manuella takt.
 
 ## Utveckling och testning
 

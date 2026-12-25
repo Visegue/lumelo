@@ -40,23 +40,12 @@ function payload(result, stage) {
     try { values.push(JSON.parse(block.text)); } catch { /* Förklarande text. */ }
   }
   const objects = values.filter(v => v && typeof v === 'object');
-  if (stage === 'MP3' && objects.some(v => v.status === 'requires_credit' || v.requires_credit)) {
-    throw new SunoError(stage,'CREDIT');
-  }
   if (result.isError) {
     const error = objects.find(v => v.reason || v.code);
     const reason = error?.reason ?? error?.code;
     if (reason === 'plan_required') throw new SunoError(stage,'PLAN');
     if (reason === 'no_permission' || reason === 'insufficient_scope') throw new SunoError(stage,'ACCESS');
     throw new SunoError(stage,'TOOL');
-  }
-  if (stage === 'MP3') {
-    // Avstå även om ett annat block i samma svar innehåller en ljudlänk.
-    if (objects.some(v => v.status === 'processing')) throw new SunoError(stage,'PENDING');
-    if (objects.some(v => v.error || v.reason || (v.status && v.status !== 'ok'))) throw new SunoError(stage,'REFUSED');
-    const file = objects.find(v => typeof v.url === 'string');
-    if (!file) throw new SunoError(stage,'FORMAT');
-    return file;
   }
   const data = stage === 'LIST' || stage === 'LIKED'
     ? objects.find(v => Array.isArray(v.items ?? v.clips))
@@ -109,25 +98,24 @@ export async function connect(grant, send = post, observe) {
     return catalog;
   }
 
-  async function findTool(name) {
+  // Analysen är frivillig. Utan uttryckligt besked om kostnaden används manuell takt.
+  async function allowsTiming() {
     let cursor;
     for (let page = 0; page < 8; page++) {
       const catalog = await catalogPage(cursor);
-      const tool = catalog.tools.find(t => t.name === name);
-      if (tool) return tool;
+      const tool = catalog.tools.find(t => t.name === 'audio-analysis');
+      if (tool) {
+        const input = tool.inputSchema;
+        const text = tool.description ?? '';
+        return input?.properties?.id?.type === 'string' &&
+          Object.keys(input.properties).length === 1 &&
+          /\bit is not charged(?:[.,]|$)/i.test(text) &&
+          !/credit|payment|purchase|billable|subscription|costs? |charges? |only if|\$/i.test(text);
+      }
       cursor = catalog.nextCursor;
       if (!cursor) break;
     }
-  }
-
-  async function allowsTiming() {
-    const tool = await findTool('audio-analysis');
-    const input = tool?.inputSchema;
-    const text = tool?.description ?? '';
-    return input?.properties?.id?.type === 'string' &&
-      Object.keys(input.properties).length === 1 &&
-      /\bit is not charged(?:[.,]|$)/i.test(text) &&
-      !/credit|payment|purchase|billable|subscription|costs? |charges? |only if|\$/i.test(text);
+    return false;
   }
 
   async function call(stage, name, args) {
@@ -148,15 +136,6 @@ export async function connect(grant, send = post, observe) {
       }));
       if (items.length && !songs.length) throw new SunoError('LIST','FORMAT');
       return {songs, next: data.next_cursor || undefined};
-    },
-    async mp3(id) {
-      const schema = (await findTool('audio-download'))?.inputSchema?.properties;
-      if (schema?.confirm?.type !== 'boolean' || schema.confirm.default !== false ||
-          schema.id?.type !== 'string' || schema.format?.type !== 'string') {
-        throw new SunoError('MP3','UNAVAILABLE');
-      }
-      const file = await call('MP3','audio-download',{id,format:'mp3',confirm:false});
-      return file.url;
     },
     async timing(id) {
       if (!await allowsTiming()) return {code:'TIMING-SKIPPED'};

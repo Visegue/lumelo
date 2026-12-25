@@ -88,14 +88,12 @@ export function page(session, notice = '', preview) {
   </svg>
   <h1>Hitta dina låtar i Suno</h1>
   ${preview ? preview.url ? `
-    <p>Logga in hos Suno för att välja en låt. ${preview.sync?'Du har valt MP3-åtkomst för automatisk synk.':'Avbryt om Suno ber om nedladdning.'} Avbryt om Suno ber om ändringar i biblioteket eller kredituttag.</p>
+    <p>Logga in hos Suno för att välja en låt. Avbryt om Suno ber om nedladdning, ändringar i biblioteket eller kredituttag.</p>
     <a href="${escape(preview.url)}" rel="noreferrer">Fortsätt till Suno →</a>` : `
     <p>Lumelo behöver API-åtkomst, läsrätt till ditt bibliotek och din profil. Suno kan även lägga till <code>visuals</code>. Omfattningen är oklar. Lumelo använder inga profil- eller bildverktyg.</p>
-    ${preview.canSync ? `<p><b>Automatisk synk</b> kräver även <code>download</code>. När du väljer Synka hämtas låtens MP3 via Lumelos server och analyseras i webbläsaren. Lumelo sparar ingen fil på servern och avbryter vid kreditkrav.</p>
-    ${button('/api/suno?action=allow-sync','Tillåt MP3 och visuals för synk')}` : ''}
-    <p>Med begränsad åtkomst spelar Suno upp musiken. Du styr kulan separat. För automatisk synk kan du välja en egen ljudfil.</p>
+    <p>Ljudet spelas i Sunos egen spelare. Lumelo frågar efter taktslag om Suno anger att analysen är kostnadsfri. Du startar kulan separat.</p>
     <small>Sessionen gäller i högst 15 minuter. Du kan koppla från i låtlistan.</small>
-    <footer>${button('/api/suno?action=allow-player','Tillåt visuals utan MP3',true)}
+    <footer>${button('/api/suno?action=allow-player','Tillåt även visuals och fortsätt')}
       <a class="secondary" href="/">Avbryt</a></footer>` : `
     <p>Logga in hos Suno för att testa biblioteksläsning.</p>
     ${button('/connect','Anslut Suno →')}

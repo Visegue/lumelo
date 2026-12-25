@@ -76,3 +76,39 @@ test('enbart ljudet från Stjärnfall ger samma 120 meloditräffar som noterna',
  player.follow('rhythm');
  assert.equal(track().mode,'rhythm');
 });
+test('synkad import väntar på Spela och använder samma tidslinje för anslag, paus och spolning',async()=>{
+ const starts=[];
+ const context={state:'running',currentTime:0,
+   createBufferSource:()=>({connect(){},stop(){},disconnect(){},start(_,t){starts.push(t)}}),
+   decodeAudioData:async()=>({sampleRate:player.demo.rate,numberOfChannels:1,
+     duration:player.demo.duration,getChannelData:()=>player.demo.samples})};
+ const noop=()=>{};
+ const node={focus:noop,setAttribute:noop,querySelector(){return node}};
+ const p=vm.runInNewContext([
+   analysis,section('function rand(', 'const palettes='),
+   section('function demoSong(', 'function draw(){'),
+   section('let job;', "$('follow').onchange"),
+   'audio=context; ({load,toggle,seek,position,track:()=>track,pathPosition})'
+ ].join('\n'),{context,$:()=>node,wake:noop,closeMenus:noop,notify:noop,draw:noop,
+   updateControls:noop,requestAnimationFrame:noop,cancelAnimationFrame:noop});
+ await p.load({name:'Suno.mp3',size:10,arrayBuffer:async()=>new ArrayBuffer(10)},false,false);
+ assert.equal(p.track().name,'Suno');
+ assert.equal(p.track().mode,'melody');
+ assert.deepEqual(starts,[]);
+ const key=p.track().course[3];
+ assert.ok(Math.abs(key.time-player.demo.parts.melody.beats[3])<.02);
+ p.toggle();
+ context.currentTime=key.time;
+ assert.equal(p.pathPosition(p.track().course,p.position()).y,key.y);
+ p.toggle();
+ context.currentTime+=10;
+ assert.equal(p.position(),key.time);
+ p.seek(3);
+ assert.equal(p.position(),3);
+ p.toggle();
+ context.currentTime+=.25;
+ assert.ok(Math.abs(p.position()-3.25)<1e-8);
+ p.seek(1);
+ assert.deepEqual(starts,[0,3,1]);
+ assert.equal(p.position(),1);
+});

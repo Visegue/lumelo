@@ -937,7 +937,7 @@ function mono(buffer){
  }
  return both<(l+r)*.1?(l>r?left:right):left.map((v,i)=>(v+right[i])*.5);
 }
-async function load(file,guide=false){
+async function load(file,guide=false,autoplay=true){
  if(!file)return;
  if(file.size>128*1024*1024){notify('Ljudfilen får vara högst 128 MiB.');return}
  const id=++loading;
@@ -966,7 +966,8 @@ async function load(file,guide=false){
    }else{
      if(!result.parts.rhythm.beats.length){notify('Hittade inga tydliga anslag i låten. Prova en annan fil.');return}
      setTrack({...result,buffer,samples,duration:buffer.duration,name:file.name.replace(/\.[^.]+$/,'')||file.name});
-     start();
+     if(autoplay)start();
+     else{notify('Banan är klar. Tryck på Spela för att starta musik och kula.');$('play').focus()}
    }
  }catch(e){if(id===loading)notify('Kunde inte analysera ljudet. Prova en MP3- eller WAV-fil.')}
 }

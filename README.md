@@ -83,7 +83,7 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 
 ## Suno
 
-I [förhandsvisningen på feat/suno](suno/README.md) kan du öppna en låtlänk direkt eller ansluta ditt Suno-bibliotek. Sunos spelare sköter ljudet. Kulan startas separat och följer antingen Sunos taktslag eller din manuella takt.
+I [förhandsvisningen på feat/suno](suno/README.md) kan du öppna en låtlänk direkt eller ansluta ditt Suno-bibliotek. Med MP3-åtkomst bygger **Synka** en bana från ljudet i webbläsaren. Tryck på **Spela** för att starta musik och kula tillsammans. **Lyssna** och låtlänkar använder Sunos spelare med separat kulstyrning.
 
 ## Utveckling och testning
 

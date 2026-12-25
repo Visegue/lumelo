@@ -37,7 +37,18 @@
   heading.id = 'sunoHeading';
   const close = button('Stäng',()=>dialog.close());
   top.append(heading,close);
-  const info = element('p','Välj en låt för att öppna Sunos spelare. Du startar kulan separat.');
+  const info = element('p');
+  function chooseFile(panel) {
+    const input = element('input');
+    input.type = 'file';
+    input.accept = $('file').accept;
+    input.onchange = ()=>{
+      if (!input.files.length || !panel.open) return;
+      panel.close();
+      load(input.files[0],false,false);
+    };
+    return button('Välj egen ljudfil',()=>input.click());
+  }
   const status = element('output');
   status.setAttribute('aria-live','polite');
   const list = element('ol');
@@ -47,7 +58,7 @@
   const retry = button('Uppdatera',()=>request('list'));
   const logout = button('Koppla från',()=>request('logout'),'');
   const login = button('Anslut Suno',()=>location.assign(endpoint),'primary');
-  controls.append(first,next,retry,logout,login);
+  controls.append(chooseFile(dialog),first,next,retry,logout,login);
   dialog.append(top,info,status,list,controls);
   document.body.append(dialog);
   dialog.onkeydown = event=>event.stopPropagation();
@@ -69,7 +80,7 @@
     options.id = 'sunoOptions';
     options.setAttribute('aria-label','Lyssna med Suno');
     const heading = element('h2','Lyssna med Suno');
-    const help = element('p','Klistra in en låtlänk och ange takten själv. Du behöver inte ansluta ditt konto.');
+    const help = element('p','För automatisk synk behöver Lumelo ljudet. Anslut ditt bibliotek med MP3-åtkomst eller välj en fil på enheten.');
     const input = element('input');
     input.type = 'url';
     input.placeholder = 'https://suno.com/song/…';
@@ -98,9 +109,11 @@
       if (event.target === input && event.key === 'Enter') useLink();
     };
     const actions = element('footer');
-    actions.append(button('Öppna låt',useLink,'primary'),button('Stäng',()=>options.close()));
-    const library = element('p','Vill du se ditt bibliotek och prova Sunos taktslag?');
-    options.append(heading,help,input,error,actions,library,button('Anslut Suno',()=>location.assign(endpoint)));
+    actions.append(button('Lyssna via länk',useLink),button('Stäng',()=>options.close()));
+    const library = element('footer');
+    library.append(button('Anslut Suno',()=>location.assign(endpoint),'primary'),chooseFile(options));
+    const manual = element('p','Med en låtlänk spelar Suno musiken och du styr kulan manuellt.');
+    options.append(heading,help,library,manual,input,error,actions);
     document.body.append(options);
     options.onclose = ()=>options.remove();
     options.showModal();
@@ -108,20 +121,31 @@
   function showLibrary() {
     closeMenus();
     clearList();
+    info.textContent = '';
     dialog.showModal();
     return request('list');
   }
   function showSongs(data) {
     clearList();
     connection(true);
+    info.textContent = data.sync
+      ? 'Synka analyserar låtens MP3 på din enhet. Tryck sedan på Spela. Lyssna öppnar Sunos spelare med separat kulstyrning.'
+      : 'Lyssna öppnar Sunos spelare med separat kulstyrning. För automatisk synk kan du välja en egen ljudfil.';
     first.hidden = !data.page;
     next.hidden = !data.next;
     status.textContent = data.songs.length ? '' : 'Inga låtar på den här sidan.';
     for (const song of data.songs) {
       const row = element('li');
-      const play = button('Öppna',()=>request('play',song),'primary');
-      play.setAttribute('aria-label','Öppna '+song.title);
-      row.append(element('strong',song.title),play);
+      const actions = element('div');
+      if (data.sync) {
+        const sync = button('Synka',()=>request('audio',song),'primary');
+        sync.setAttribute('aria-label','Synka '+song.title);
+        actions.append(sync);
+      }
+      const play = button('Lyssna',()=>request('play',song));
+      play.setAttribute('aria-label','Lyssna på '+song.title);
+      actions.append(play);
+      row.append(element('strong',song.title),actions);
       list.append(row);
     }
     list.scrollTop = 0;
@@ -129,21 +153,37 @@
   async function request(action,song) {
     if (active) return;
     const controller = active = new AbortController();
+    if (action === 'audio') {
+      loading++;
+      cancelJob();
+      $('message').hidden = true;
+    }
     const id = loading;
     const busy = value=>{
       for (const item of dialog.querySelectorAll('button')) if (item !== close) item.disabled = value;
     };
     busy(true);
     logout.hidden = !connected;
-    status.textContent = song ? 'Söker efter taktslag …' :
+    status.textContent = action === 'audio' ? 'Hämtar MP3 för analys …' : song ? 'Söker efter taktslag …' :
       action === 'logout' ? 'Kopplar från …' : 'Hämtar låtar …';
     try {
+      if (action === 'audio') {
+        stop();
+      }
       const query = new URLSearchParams({action});
       if (song) query.set('ref',song.ref);
       const response = await fetch(endpoint+'?'+query,{
         method:'POST',mode:'same-origin',credentials:'same-origin',redirect:'error',
         referrerPolicy:'same-origin',cache:'no-store',signal:controller.signal,
       });
+      if (action === 'audio' && response.ok) {
+        if (response.headers.get('content-type')?.split(';')[0] !== 'audio/mpeg') throw Error();
+        const bytes = await response.arrayBuffer();
+        if (controller.signal.aborted || !dialog.open || id !== loading) return;
+        dialog.close();
+        load(new File([bytes],song.title+'.mp3',{type:'audio/mpeg'}),false,false);
+        return;
+      }
       const result = await response.json();
       if (controller.signal.aborted || !dialog.open) return;
       if (response.status === 401) {
@@ -252,9 +292,9 @@
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     hint.textContent = timed
-      ? 'Tryck på spela i Suno och starta sedan kulan. Tryck på Synka slag i takt med musiken.'
-      : 'Starta musiken i Suno. Tryck sedan i takt minst fyra gånger. '+(timing.code || '');
-    row.append(toggleBall,tap,elapsed,reset,back,exit);
+      ? 'Separat styrning. Starta musiken och kulan var för sig. Synka slag flyttar kulan till närmaste slag.'
+      : 'Manuell takt. Tryck på varje slag för att uppskatta tempot. Välj en ljudfil för automatisk synk. '+(timing.code || '');
+    row.append(chooseFile(panel),toggleBall,tap,elapsed,reset,back,exit);
     panel.append(player,hint,row,link);
     document.body.append(panel);
     document.body.classList.add('sunoPlaying');

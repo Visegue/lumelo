@@ -4,7 +4,8 @@ export const origin = 'http://127.0.0.1:8174';
 export const resource = 'https://api.suno.com/mcp';
 const issuer = 'https://studio-api-prod.suno.com/api/v2/external/oauth';
 const redirect = origin + '/callback';
-export function requestedScope({api,profile,player}) {
+export function requestedScope({api,profile,player,sync}) {
+  if (player && sync) return 'api:v0 library:read profile:read download';
   if (player || profile) return 'api:v0 library:read profile:read';
   return api ? 'api:v0 library:read' : 'library:read';
 }
@@ -27,27 +28,27 @@ export async function post(url, body, headers, signal) {
 }
 
 // Publik klient med PKCE. Inga klienthemligheter på disk.
-export async function register(send = post, callback = redirect, {api=false,profile=false,player=false} = {}) {
+export async function register(send = post, callback = redirect, {api=false,profile=false,player=false,sync=false} = {}) {
   const res = await send(issuer + '/register/', JSON.stringify({
     client_name: player ? 'Lumelo Preview Player' : profile ? 'Lumelo Preview Profile' : api ? 'Lumelo Preview API' : callback === redirect ? 'Lumelo Local' : 'Lumelo Preview',
     redirect_uris: [callback],
     grant_types: ['authorization_code'], response_types: ['code'],
-    token_endpoint_auth_method: 'none', scope: requestedScope({api,profile,player}),
+    token_endpoint_auth_method: 'none', scope: requestedScope({api,profile,player,sync}),
   }));
   const info = await res.json();
   if (!info.client_id || info.client_secret) throw new Error('Ogiltig klienttyp');
   return info.client_id;
 }
 
-export function begin(clientId, callback = redirect, {api=false,libraryOnly=false,profile=false,player=false} = {}) {
+export function begin(clientId, callback = redirect, {api=false,libraryOnly=false,profile=false,player=false,sync=false} = {}) {
   const state = nonce(), verifier = nonce();
   const url = new URL(issuer + '/authorize/');
   url.search = new URLSearchParams({
-    response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope: requestedScope({api,libraryOnly,profile,player}), resource,
+    response_type: 'code', client_id: clientId, redirect_uri: callback, state, scope: requestedScope({api,libraryOnly,profile,player,sync}), resource,
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
   }).toString().replaceAll('+','%20');
-  return {state, verifier, api, libraryOnly, profile, player, url: url.href};
+  return {state, verifier, api, libraryOnly, profile, player, sync, url: url.href};
 }
 
 // Enbart lokala koder får följa med till felsidan. Visa aldrig råa svar.

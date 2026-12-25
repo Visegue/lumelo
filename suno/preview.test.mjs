@@ -9,7 +9,7 @@ const host = 'lumelo-git-feat-suno-example.vercel.app';
 const origin = 'https://'+host;
 const path = '/api/suno';
 const env = {VERCEL_BRANCH_URL:host,VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'feat/suno',
-  SUNO_PREVIEW_PROFILE_CLIENT_ID:'player',
+  SUNO_PREVIEW_PROFILE_CLIENT_ID:'player',SUNO_PREVIEW_PLAYER_CLIENT_ID:'sync',
   SUNO_PREVIEW_CONFIG:JSON.stringify({host,key:nonce(),clientId:'example'})};
 
 async function visit(query='',cookie='',method='GET',headers={},changes={}) {
@@ -28,18 +28,18 @@ async function visit(query='',cookie='',method='GET',headers={},changes={}) {
   return out;
 }
 
-async function start() {
+async function start(sync=false) {
   const consent = await visit();
   assert.match(consent.body,/visuals/);
   assert.doesNotMatch(consent.body,/authorize\//);
-  const result = await visit('?action=allow-player','','POST');
+  const result = await visit(sync?'?action=allow-sync':'?action=allow-player','','POST');
   assert.equal(result.status,200);
   assert.match(result['Set-Cookie'],/Secure; HttpOnly; SameSite=Lax/);
   const style = result.body.match(/<style nonce="([^"]+)">/)[1];
   assert.ok(result['Content-Security-Policy'].includes("'nonce-"+style+"'"));
   const url = new URL(result.body.match(/<a href="([^"]+)"/)[1].replaceAll('&amp;','&'));
-  assert.equal(url.searchParams.get('scope'),'api:v0 library:read profile:read');
-  assert.equal(url.searchParams.get('client_id'),'player');
+  assert.equal(url.searchParams.get('scope'),'api:v0 library:read profile:read'+(sync?' download':''));
+  assert.equal(url.searchParams.get('client_id'),sync?'sync':'player');
   assert.equal(url.searchParams.get('redirect_uri'),origin+path);
   return {pending:result.cookie,state:url.searchParams.get('state'),challenge:url.searchParams.get('code_challenge')};
 }
@@ -307,11 +307,17 @@ const playerScope='api:v0 library:read profile:read visuals';
 const postPlayer=(query,cookie)=>visit('?action='+query,cookie,'POST');
 
 async function playerSession(t,options={scope:playerScope}) {
-  const {pending,state,challenge}=await start();
+  const {pending,state,challenge}=await start(options.sync);
   const calls=[];
-  t.mock.method(globalThis,'fetch',async(url,{body,headers})=>{
+  t.mock.method(globalThis,'fetch',async(url,{body,headers,redirect})=>{
+    if (url==='https://cdn1.suno.ai/secret.mp3') {
+      calls.push('file');
+      assert.equal(headers,undefined);
+      assert.equal(redirect,'error');
+      return new Response('ID3-audio',{headers:{'content-type':options.type??'audio/mpeg'}});
+    }
     if(url.endsWith('/token/')) {
-      assert.equal(body.get('client_id'),'player');
+      assert.equal(body.get('client_id'),options.sync?'sync':'player');
       assert.equal(createHash('sha256').update(body.get('code_verifier')).digest('base64url'),challenge);
       return Response.json({token_type:'Bearer',scope:options.scope,access_token:'secretAccess',
         refresh_token:options.refresh || 'secretRefresh'});
@@ -326,6 +332,8 @@ async function playerSession(t,options={scope:playerScope}) {
     const result=data=>Response.json({id,result:data});
     if(!id) return new Response(null,{status:202});
     if(method==='initialize') return result({protocolVersion:'2025-11-25'});
+    if(method==='tools/list' && options.sync) return result({tools:[{name:'audio-download',
+      inputSchema:{properties:{id:{type:'string'},format:{type:'string'},confirm:{type:'boolean',default:options.unsafe??false}}}}]});
     if(method==='tools/list') return result({tools:[{name:'audio-analysis',
       description:options.description ?? 'The first request starts the run; it is not charged.',
       inputSchema:{properties:{id:{type:'string'}}}}]});
@@ -335,6 +343,10 @@ async function playerSession(t,options={scope:playerScope}) {
       if(cursor) assert.equal(cursor,'secretCursor');
       return result({structuredContent:{items:[{title:cursor?'Andra':'Första',id:cursor?'secret2':options.clip??clip,lyrics:'secret'}],
         next_cursor:cursor?undefined:'secretCursor'}});
+    }
+    if(params.name==='audio-download') {
+      assert.deepEqual(params.arguments,{id:clip,format:'mp3',confirm:false});
+      return result({structuredContent:{status:'ok',url:'https://cdn1.suno.ai/secret.mp3',...options.answer}});
     }
     assert.deepEqual(params,{name:'audio-analysis',arguments:{id:clip}});
     return result({structuredContent:{url:'https://private',lyrics:'secret',beats:[
@@ -415,4 +427,55 @@ test('inloggningen kräver aktivt val och sessionen gäller högst 15 minuter',a
   t.mock.method(Date,'now',()=>later);
   assert.equal((await postPlayer('list',cookie)).status,401);
   assert.deepEqual(calls,[]);
+});
+
+test('automatisk synk kräver rätt klient, aktivt val och uttrycklig MP3-åtkomst',async t=>{
+  const missing={SUNO_PREVIEW_PLAYER_CLIENT_ID:undefined};
+  assert.doesNotMatch((await visit('','','GET',{},missing)).body,/allow-sync/);
+  assert.equal((await visit('?action=allow-sync','','POST',{},missing)).status,503);
+  assert.equal((await visit('?action=allow-sync','','POST',{origin:'null'})).status,403);
+  for (const scope of [playerScope,playerScope+' download credits:spend']) {
+    await t.test(scope,async sub=>{
+      const result=await playerSession(sub,{sync:true,scope});
+      assert.equal(result.Location,path+'?failed=scope');
+      assert.deepEqual(result.calls,['access_token','refresh_token']);
+    });
+  }
+});
+
+test('enbart vald biblioteksfil strömmas till analys utan token eller länk',async t=>{
+  const {cookie,calls}=await playerSession(t,{sync:true,scope:playerScope+' download'});
+  const list=JSON.parse((await postPlayer('list',cookie)).body);
+  assert.equal(list.sync,true);
+  assert.equal((await postPlayer('audio&ref=bad',cookie)).status,409);
+  assert.ok(!calls.includes('audio-download'));
+  const audio=await postPlayer('audio&ref='+list.songs[0].ref,cookie);
+  assert.equal(audio.status,200);
+  assert.equal(audio['Content-Type'],'audio/mpeg');
+  assert.equal(audio.body,'ID3-audio');
+  assert.deepEqual(calls.slice(-3),['library-list','audio-download','file']);
+  await postPlayer('logout',cookie);
+  assert.deepEqual(calls.slice(-2),['access_token','refresh_token']);
+});
+
+test('synk avbryts vid kreditkrav, okända villkor eller ogiltigt ljud',async t=>{
+  for (const [options,reason] of [
+    [{answer:{status:'requires_credit'}},'nedladdningskredit'],
+    [{answer:{requires_credit:true}},'nedladdningskredit'],
+    [{answer:{status:'processing'}},'förbereder'],
+    [{unsafe:true},'MP3-UNAVAILABLE'],
+    [{answer:{url:'https://example.org/secret.mp3'}},'MP3-HOST'],
+    [{type:'text/html'},'MP3-TYPE']
+  ]) {
+    await t.test(reason,async sub=>{
+      const {cookie,calls}=await playerSession(sub,{sync:true,scope:playerScope+' download',...options});
+      const {songs}=JSON.parse((await postPlayer('list',cookie)).body);
+      const error=await postPlayer('audio&ref='+songs[0].ref,cookie);
+      assert.equal(error.status,502);
+      assert.ok(error.body.includes(reason),error.body);
+      assert.doesNotMatch(error.body,/secret|https/);
+      assert.equal(calls.includes('file'),!!options.type);
+      assert.equal(calls.includes('audio-download'),!options.unsafe);
+    });
+  }
 });

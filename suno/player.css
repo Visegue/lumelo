@@ -10,6 +10,8 @@
 #sunoLibrary output{color:#95efe6;line-height:1.45;user-select:text}
 #sunoLibrary output:empty{display:none}
 #sunoLibrary ol{padding:0 5px;margin:0;overflow:auto;overscroll-behavior:contain}
+#sunoLibrary li div{flex-shrink:0;gap:6px}
+@media(max-width:480px){#sunoLibrary li div{flex-direction:column;align-items:stretch}}
 #sunoLibrary li{padding:12px 0;border-top:1px solid var(--edge)}
 #sunoLibrary strong{overflow-wrap:anywhere;line-height:1.4;font-weight:550}
 #sunoLibrary footer{flex-wrap:wrap;justify-content:flex-start}
@@ -42,4 +44,6 @@
 #sunoOptions p{color:#d4cee9;line-height:1.55}
 #sunoOptions input{width:100%;border-radius:12px;background:#090a17;border:1px solid #ffffff36;padding:13px;cursor:text}
 #sunoOptions output{display:block;color:#ffbad1;overflow-wrap:anywhere;line-height:1.4;margin:12px 0}
-#sunoOptions footer{display:flex;gap:10px;border-bottom:1px solid var(--edge);padding-bottom:20px;margin-bottom:20px}
+#sunoOptions footer{display:flex;flex-wrap:wrap;gap:10px}
+#sunoOptions footer:first-of-type{border-bottom:1px solid var(--edge);padding-bottom:20px;margin-bottom:20px}
+#sunoOptions button{font-size:14px;padding:0 14px}

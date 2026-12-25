@@ -6,4 +6,4 @@ Vi tar emot rapporter för den senaste versionen på `main`. Publicera inga deta
 
 Lumelo analyserar musik på din enhet. Vald bana, färgtema och egna färger kan sparas lokalt i webbläsaren.
 
-I förhandsvisningen på `feat/suno` spelar Sunos inbäddade spelare upp ljudet. Vid kontoanslutning passerar låtlistan och taktslagen Lumelos server. Länkläget kräver ingen kontoanslutning. Lokala filer stannar på enheten. Dela bara felkoden vid problem, aldrig kakor, låttitlar eller länkar från inloggningen.
+På `feat/suno` passerar låtlistan och eventuella taktslag Lumelos server. Efter separat godkännande av MP3-åtkomst strömmas den valda låten via servern till webbläsaren för lokal analys och uppspelning. Servern sparar ingen fil. Länkläget använder Sunos inbäddade spelare utan kontoanslutning. Lokala filer stannar på enheten. Dela bara felkoden vid problem, aldrig kakor, låttitlar eller länkar från inloggningen.

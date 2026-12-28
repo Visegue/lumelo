@@ -4,6 +4,7 @@
 !/scripts
 /scripts/*
 !/scripts/build.mjs
+!/scripts/verify-environment.mjs
 !/tests
 /tests/*
 !/tests/*.test.cjs

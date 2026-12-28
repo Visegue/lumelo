@@ -35,6 +35,8 @@ node --test tests/*.test.cjs
 node scripts/build.mjs
 ```
 
+Git-testet i `tests/environment.test.cjs` körs lokalt och i GitHub Actions med Node.js 24. Vercel kör appens tester utan krav på en lokal Git-installation.
+
 Standardläget kräver inget nätverk. `--main` läser GitHub via Git utan krav på gh. Aktuell betyder att HEAD innehåller main, även med egna commits. Inaktuell betyder att historiken visar att main saknas. Okänd betyder att fjärrsvaret eller historiken inte räcker, exempelvis vid grund klon eller ny commit som ännu inte hämtats. Båda felen ger slutkod 1. Skriptet hämtar ingen historik och ändrar inga filer eller grenar.
 
 För en lokal förhandsvisning, servera endast byggresultatet med `python3 -m http.server 3000 --bind 127.0.0.1 --directory dist`. Använd miljöns portinställningar vid en delad förhandsvisning.

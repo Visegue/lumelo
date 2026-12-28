@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lumelo – arbeta med ett ärende"
+  short_description: "Genomför och verifiera ett avgränsat Lumelo-ärende"
+  default_prompt: "Använd $lumelo-issue för att genomföra det angivna ärendet i Lumelo."

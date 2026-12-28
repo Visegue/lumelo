@@ -1,3 +1,4 @@
+const {measure,checkSync}=require('./sync.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -29,12 +30,12 @@ function synth(rate=48000){
  return {data,note};
 }
 
-test('synkoper och tystnad ger inga extra träffar',()=>{
+test('synkoper och tystnad ger inga extra träffar',t=>{
  const times=[.12,.47,.69,1.22,2.95,3.55];
  for(const rate of [24000,44100,48000]){
    const {data,note}=synth(rate);
    times.forEach(t=>note(t,440));
-   check(rhythm(data,rate).rhythm.beats,times);
+   checkSync(t,rate+" Hz",times,rhythm(data,rate).rhythm.beats,30);
  }
 });
 test('bas, melodi och ljusa slag i samma mix',()=>{
@@ -167,4 +168,14 @@ test('enstaka toner, monotona slingor och rena trumspår behåller rytm',()=>{
    assert.equal(result.preferredMode,'rhythm',type);
    assert.ok(result.parts.rhythm.beats.length>=15);
  }
+});
+
+test('bortfall och dubbla träffar påverkar inte senare par',()=>{
+ const times=[0,.25,.75,1];
+ assert.deepEqual(measure(times,[0,.75,1],30),
+   {missed:1,extra:0,medianMs:0,maxMs:0});
+ assert.deepEqual(measure(times,[0,.234375,.25,.7578125,1.015625],30),
+   {missed:0,extra:1,medianMs:3.90625,maxMs:15.625});
+ assert.deepEqual(measure(times,[.5],30),
+   {missed:4,extra:1,medianMs:null,maxMs:null});
 });

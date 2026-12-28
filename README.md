@@ -15,6 +15,8 @@ Hela appen finns i [index.html](index.html). Den körs lokalt i webbläsaren uta
 3. Klicka på **Välj låt** eller dra en ljudfil eller MIDI-fil till fönstret. Uppspelningen börjar när analysen är klar. Prova MP3, WAV eller MIDI. Stöd för andra format, till exempel M4A, FLAC och Ogg, beror på webbläsarens ljudavkodare.
 4. Öppna **Tangenter** för att byta till **Trummor** eller **Kristaller**. Öppna **Neon** för att välja **Norrsken**, **Solnedgång**, **Pastell** eller fyra egna färger. Du kan byta både bana och färger under uppspelningen.
 
+Öppna **Bibliotek** bredvid **Välj låt** och tryck på **Lägg till låtar**. Välj flera filer eller avbryt medan Stjärnfall fortsätter. Tryck på en rad för att analysera och spela låten med dess egen bana. Efter analys visas längd och tempo. Stäng med krysset eller Esc medan musiken fortsätter. Listan töms vid omladdning. Musik och analys stannar på enheten även utan nätverk.
+
 Använd ljudfiler på högst 128 MiB och 15 minuter. Appen läser ljudet i minnet på enheten. Den skickar inte låten till någon server. Om webbläsaren tillåter lokal lagring sparas vald bana, tema och egna färger i `localStorage` under nyckeln `lumelo.1`. När du öppnar appen igen behöver du välja ljudfilen på nytt.
 
 ### MIDI
@@ -88,6 +90,10 @@ Den viktigaste designprincipen är att ljudets klocka styr kulan. Appen beräkna
 - `waveform()` sammanfattar ljudnivån i 720 värden. Spelaren ritar vågformen på en separat canvas.
 
 ## Utveckling och testning
+
+Kör vid behov `python3 tests/library.py` med Playwright för Python och Chromium. För byggresultatet på lokal port 3000, lägg till `http://127.0.0.1:3000/` som argument. Avbrottet simuleras med filväljarens `cancel`-händelse.
+
+Bibliotekets publika testgräns går från filval och knapptryck till synliga rader, aktiv markering, titel, tid och startad Web Audio-källa. Kontrollera tomt läge, import och avbrott under spelning, byte mellan syntetisk WAV och MIDI samt fortsatt spel efter stängning. Befintliga synktester kontrollerar kulans position mot ljudklockan. Prova också snabbval, filsläpp, Melodi, Rytm, styrspår och MIDI-stämmor.
 
 Redigera `index.html` och ladda om sidan. För att lägga till ett tema, utöka `palettes` före posten `Egna`. En ny typ av bana behöver en post i `types`, en SVG-symbol med samma id och en ritfunktion som anropas från `platform()`.
 

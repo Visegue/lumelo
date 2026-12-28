@@ -115,6 +115,20 @@ header,.player{transition:opacity .32s}
  #themes,#styles,#settings{top:48px;max-height:calc(100dvh - 80px)}#play{width:40px;height:40px}
  .track{width:19%}.actions .icon{width:34px}header{top:8px}.primary{padding:0 10px}
 }
+#library{right:0;width:min(390px,100%);padding:16px}
+#library h2{margin:0 auto 0 4px;font-size:21px;letter-spacing:-.6px}
+#libraryClose{width:38px;height:38px;justify-content:center;font-size:24px;padding:0}
+#library p,#songs small{color:#bbb9ce;font-size:13px;line-height:1.5}
+#library p{margin:10px 4px 16px}
+#songs button{height:auto;padding:12px;line-height:1.5;text-align:left}
+#songs button:before{content:"";width:9px;height:9px;border:1px solid var(--edge);border-radius:50%;flex:none}
+#songs [aria-current=true]{background:#ffffff0d;color:var(--accent)}
+#songs [aria-current=true]:before{background:var(--accent);box-shadow:0 0 14px var(--accent)}
+#songs span{overflow:hidden;text-overflow:ellipsis}
+#songs small{display:block;font-weight:400;font-variant-numeric:tabular-nums}
+#addSongs{justify-content:center;margin-top:8px}
+@media(max-width:1040px){.switches{left:50%;top:58px}#styles,#themes{top:110px}}
+@media(max-width:430px){.brand{font-size:0;gap:0}}
 </style>
 </head>
 <body>
@@ -141,10 +155,18 @@ header,.player{transition:opacity .32s}
  </div>
  <div class="actions flex">
   <input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.mid,.midi" hidden>
+  <button class="icon glass" aria-label="Bibliotek" title="Bibliotek" aria-controls="library" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l5 15"/></svg></button>
   <button id="choose" class="primary" title="Välj en ljudfil eller MIDI-fil"><svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 14v4q0 3 3 3h10q3 0 3-3v-4"/></svg>Välj låt</button>
   <button class="icon glass" aria-label="Inställningar" title="Inställningar" aria-controls="settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button>
   <button class="icon glass" id="full" aria-label="Helskärm" title="Helskärm (F)"><svg><use href="#expand"/></svg></button>
  </div>
+ <section class="menu" id="library" aria-labelledby="libraryTitle" hidden>
+  <div class="flex"><h2 id="libraryTitle">Bibliotek</h2><button id="libraryClose" aria-label="Stäng biblioteket">×</button></div>
+  <p id="emptyLibrary">Här är det tomt. Lägg till ljud eller MIDI och välj en låt för att spela den.</p>
+  <div id="songs"></div>
+  <input id="imports" type="file" multiple hidden>
+  <button class="primary" id="addSongs">＋ Lägg till låtar</button>
+ </section>
  <div class="menu" id="styles" hidden></div>
  <div class="menu" id="themes" hidden><div id="presets"></div><div id="custom"><button id="customBtn">Egna färger</button><div id="colors"></div></div></div>
  <div class="menu" id="settings" hidden>
@@ -1127,14 +1149,14 @@ function mono(buffer){
  }
  return both<(l+r)*.1?(l>r?left:right):left.map((v,i)=>(v+right[i])*.5);
 }
-async function load(file,guide=false){
+async function load(file,guide=false,row=null){
  if(!file)return;
  if(file.size>128*1024*1024){notify('Ljudfilen får vara högst 128 MiB.');return}
  let midi=/\.midi?$/i.test(file.name)||/^audio\/(x-)?midi$/i.test(file.type);
  const id=++loading;
  cancelJob();
  if(!guide)stop();
- wake();closeMenus();notify(midi?'Läser MIDI-filen …':guide?'Analyserar ljudspåret …':'Lyssnar efter rytmen …',0);
+ wake();if(!row)closeMenus();notify(midi?'Läser MIDI-filen …':guide?'Analyserar ljudspåret …':'Lyssnar efter rytmen …',0);
  try{
    initAudio();
    const bytes=await file.arrayBuffer();
@@ -1164,7 +1186,7 @@ async function load(file,guide=false){
      follow('guide');notify('Kulan följer nu '+file.name);
    }else{
      if(!result.parts.rhythm.beats.length){notify('Hittade inga tydliga anslag i låten. Prova en annan fil.');return}
-     setTrack({...result,name:file.name.replace(/\.[^.]+$/,'')||file.name});
+     setTrack({...result,row,name:file.name.replace(/\.[^.]+$/,'')||file.name});
      start();
    }
  }catch(e){if(id===loading)notify(midi?'Kunde inte läsa MIDI-filen.':'Kunde inte analysera ljudet. Prova MP3, WAV eller MIDI.')}
@@ -1205,6 +1227,12 @@ function updateControls(){
  const automatic=track.mode===track.preferredMode?'Automatiskt val. ':'';
  $('description').textContent=automatic+description+' '+track.beats.length+' träffar.';
  const tempoLabel=track.variableTempo&&!track.manualTempo?'varierande tempo':bpm+' BPM';
+ const previous=$('songs').querySelector('[aria-current=true]');
+ if(previous!==track.row)previous?.removeAttribute('aria-current');
+ if(track.row){
+   track.row.setAttribute('aria-current','true');
+   track.row.querySelector('small').textContent=[track.row.dataset.format,clock(track.duration),track.variableTempo&&!track.manualTempo?'varierande tempo från '+bpm+' BPM':tempoLabel].join(' · ');
+ }
  $('meta').textContent=(label||modes[track.mode][0])+' · '+tempoLabel;
  $('bpm').textContent=(track.variableTempo&&!track.manualTempo?'Start · ':'')+bpm+' BPM';$('light').textContent=$('glow').value+' %';
  $('offset').textContent=(+$('delay').value>0?'+':'')+$('delay').value+' ms';
@@ -1242,6 +1270,22 @@ function volume(){
 }
 $('mute').onclick=()=>{$('volume').value=+$('volume').value?0:savedVol;volume()};
 $('volume').oninput=volume;
+$('imports').accept=$('file').accept;
+$('addSongs').onclick=()=>{$('imports').value='';$('imports').click()};
+$('imports').onchange=e=>{
+ for(const file of e.target.files){
+   const row=document.createElement('button'),name=document.createElement('span'),details=document.createElement('small');
+   name.textContent=row.title=file.name;
+   details.textContent=row.dataset.format=(file.name.match(/\.([a-z0-9]+)$/i)?.[1]||file.type||'Ljud').toUpperCase();
+   name.append(details);row.append(name);
+   row.onclick=()=>load(file,false,row);
+   $('songs').append(row);
+   $('emptyLibrary').hidden=true;
+ }
+};
+$('libraryClose').onclick=()=>{
+ closeMenus();document.querySelector('[aria-controls="library"]').focus();
+};
 $('choose').onclick=()=>{$('file').value='';$('file').click()};
 $('file').onchange=e=>load(e.target.files[0]);
 $('demo').onclick=()=>{loading++;cancelJob();$('message').hidden=true;closeMenus();setTrack(demo);start()};

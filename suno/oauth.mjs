@@ -10,21 +10,8 @@ export function requestedScope({api,profile,player}) {
 }
 export const nonce = () => randomBytes(32).toString('base64url');
 
-export function request(url, body, headers = {}, signal = AbortSignal.timeout(60000)) {
-  return fetch(url, {
-    method: 'POST', redirect: 'error', signal,
-    headers: {'Content-Type': 'application/json', ...headers}, body,
-  });
-}
-
-export async function post(url, body, headers, signal) {
-  const res = await request(url,body,headers,signal);
-  if (!res.ok) {
-    await res.body?.cancel();
-    throw new Error('HTTP ' + res.status);
-  }
-  return res;
-}
+// Endast injicerade testsvar under pausen.
+export async function post() { throw new Error("Suno är pausat"); }
 
 // Publik klient med PKCE. Inga klienthemligheter på disk.
 export async function register(send = post, callback = redirect, {api=false,profile=false,player=false} = {}) {

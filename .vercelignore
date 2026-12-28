@@ -12,12 +12,6 @@
 !/api/suno.js
 !/suno
 /suno/*
-!/suno/oauth.mjs
-!/suno/library.mjs
-!/suno/page.mjs
 !/suno/preview.mjs
 !/suno/preview.test.mjs
-!/suno/setup-preview.mjs
-!/suno/report.mjs
 !/suno/player.js
-!/suno/player.css

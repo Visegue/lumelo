@@ -37,7 +37,9 @@ test('bygget publicerar bara appens filer och skyddar lokal konfiguration',t=>{
   const player=fs.readFileSync(path.join(output,preview.match(/src="\/(lumelo\.\w+\.js)"/)[1]),'utf8');
   new vm.Script(player);
   assert.match(player,/\/api\/suno/);
-  assert.match(player,/https:\/\/suno\.com\/embed\//);
+  assert.match(player,/Koppla från Suno/);
+  assert.deepEqual([...player.matchAll(/fetch\('([^']+)'/g)].map(m=>m[1]),["/api/suno?action=logout"]);
+  assert.doesNotMatch(player,/suno\.com|Anslut till Suno|allow-player|allow-report|allow-profile/);
   assert.doesNotMatch(player,/audio-download|\.blob\(\)|\/stream\b/);
   assert.doesNotMatch(player,/\.innerHTML\s*=|\beval\(|SUNO_PREVIEW/);
   fs.writeFileSync(path.join(output,'private.wav'),'test');
@@ -50,7 +52,7 @@ test('Vercel blockerar externa skript, nätverksanrop och inramning',()=>{
   for(const path of ['/','/index.html','/app.js','/api/sunother']) assert.match(path,applies);
   assert.doesNotMatch('/api/suno',applies);
   const policy=headers.find(h=>h.key==='Content-Security-Policy').value.split('; ');
-  for(const rule of ["default-src 'none'","connect-src 'self'","frame-src https://suno.com/embed/","frame-ancestors 'none'",
+  for(const rule of ["default-src 'none'","connect-src 'self'","frame-src 'none'","frame-ancestors 'none'",
                      "worker-src 'self'","script-src 'self'","style-src 'self'"]){
     assert.ok(policy.includes(rule),rule);
   }

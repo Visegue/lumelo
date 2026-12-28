@@ -73,15 +73,9 @@ test('ogiltiga eller ännu inte färdiga taktslag ger bara felkod',async ()=>{
   }
 });
 
-test('lokal session kräver rätt avsändare, engångskod och saknar MP3-kontroll',async t=>{
-  const calls = [];
-  const app = server('test',{
-    exchange:async()=>({token:'hemligt',expires:Date.now()+10000}),
-    connect:async()=>({
-      list:async()=>({songs:[{title:'<img src=x>',id:'abc'}]}),
-    }),
-    revoke:async()=>{calls.push('revoke')},
-  });
+test('lokal server tillåter bara frånkoppling från samma ursprung',async t=>{
+  const network = t.mock.method(globalThis,'fetch',async()=>Response.json({free:true,credits:5}));
+  const app = server('test');
   app.listen(0,'127.0.0.1');
   await once(app,'listening');
   t.after(()=>app.close());
@@ -97,24 +91,17 @@ test('lokal session kräver rätt avsändare, engångskod och saknar MP3-kontrol
       }).on('error',reject).end();
     });
   }
-  assert.equal((await visit('/connect','','POST','https://example.org')).status,403);
-  const login=await visit('/connect','','POST');
-  const state=new URL(login.location).searchParams.get('state');
-  assert.equal((await visit('/callback?code=x&state=y',login.cookie)).status,400);
-  const path='/callback?code=x&state='+state;
-  const loggedIn=await visit(path,login.cookie);
-  assert.equal(loggedIn.location,'/');
-  assert.notEqual(loggedIn.cookie,login.cookie);
-  assert.equal((await visit(path,login.cookie)).status,400);
-  const {cookie}=loggedIn;
-  const {html}=await visit('/',cookie);
-  assert.ok(html.includes('&lt;img src=x&gt;'));
-  assert.ok(!html.includes('hemligt'));
-  assert.equal((await visit('/check/1',cookie,'POST')).status,404);
-  assert.equal((await visit('/check/0',cookie,'POST')).status,404);
-  await visit('/logout',cookie,'POST');
-  assert.equal((await visit('/check/0',cookie,'POST')).status,403);
-  assert.deepEqual(calls,['revoke']);
+  const cookie = 'lumelo_suno=old';
+  assert.match((await visit('/')).html,/Koppla från/);
+  for (const route of ['/connect','/callback?code=x','/first','/next','/check/0','/download','/logout']) {
+    assert.equal((await visit(route,cookie,'GET')).status,410);
+    if (route !== '/logout') assert.equal((await visit(route,cookie,'POST')).status,410);
+  }
+  assert.equal((await visit('/logout',cookie,'POST','https://example.org')).status,403);
+  const result = await visit('/logout',cookie,'POST');
+  assert.equal(result.status,200);
+  assert.equal(result.cookie,'lumelo_suno=');
+  assert.equal(network.mock.callCount(),0);
 });
 
 test('samma begränsade behörigheter godtas som text och lista',async()=>{

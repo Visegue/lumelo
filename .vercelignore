@@ -7,6 +7,7 @@
 !/tests
 /tests/*
 !/tests/*.test.cjs
+!/tests/sync.cjs
 
 # Test av utvecklingsmiljön körs lokalt och i GitHub Actions med Git och Node 24.
 /tests/environment.test.cjs

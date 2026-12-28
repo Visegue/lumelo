@@ -129,3 +129,9 @@ Följande är förslag i prioriterad ordning. De ingår ännu inte i appen.
 | 3 | Ackord och övertoner kan förväxlas med melodin. | Jämför analysen med isolerade stämmor från fler musikstilar. |
 | 4 | Upplevelsen går bara att spela upp i webbläsaren. | Exportera bild och ljud tillsammans i stående 9:16 eller liggande 16:9. Kontrollera synken efter export. |
 | 5 | Banorna delar samma rörelsemodell och simulerar djup i 2D. | Prova räls, tunnlar och flera kulor för olika instrument. Behåll ljudklockan som gemensam tidsreferens. |
+
+### Synkmätning (#9)
+
+Kör `node --test tests/playback.test.cjs tests/rhythm.test.cjs`. Testgränsen är ljud in och anslag ut samt spelarens reglage, startade Web Audio-källor och kulans position på banan. Testadaptern använder samma spelarkod som sidan. En simulerad ljudklocka kontrollerar paus mitt i ett hopp, spolning, fortsatt spel och landningar i början och slutet under tre upprepningar.
+
+Jämför Stjärnfalls 120 melodianslag och syntetiska toner med varierande intervall mot kända tider. Rapportera missar, extra träffar samt median och maximum av absoluta tidsfel i ms för matchade par. Varje referens får närmaste träff inom separata fönster på ±20 ms (Stjärnfall, krav under 20 ms) eller ±30 ms (syntetiska toner). Separata prov med bortfall och tillägg ska behålla senare par. Analysfelet mäts i ljudfilens tid. Simulerad utgångsfördröjning testar spelarens kompensation. Faktisk fördröjning i högtalare och skärm kräver separat fysisk mätning.

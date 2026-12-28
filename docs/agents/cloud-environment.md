@@ -23,3 +23,5 @@ Spara ändringar av verktyg och nätverk i miljöredigeraren och välj Republish
 ## Skills
 
 För en specifikation, använd to-spec. Dela upp en godkänd specifikation med to-tickets. Använd lumelo-issue för en enskild uppgift. De tio övriga katalogerna är hämtade från [Matt Pococks skills](https://github.com/mattpocock/skills/tree/a4351dd7ce7ab86cc94a183efb05abaccbae2470/skills/engineering) med MIT-licensen i `.agents/skills/LICENSE-mattpocock`. Vid uppdatering, jämför hela kataloger inklusive referenser och granska ändrade behörighetskrav. Använd projektets version om samma namn finns installerat globalt.
+
+För to-spec, to-tickets och triage utelämnas fältet `disable-model-invocation` som Codex validerare avvisar. Behåll `allow_implicit_invocation: false` i varje skills OpenAI-konfiguration så att de bara startas på uttrycklig begäran.
